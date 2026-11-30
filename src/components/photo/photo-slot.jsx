@@ -11,9 +11,10 @@ import { CropEditor } from "./crop-editor";
 /**
  * One photo: upload → crop/adjust. Value = { image, edit } | null.
  * @param {{ title: string, value: any, onChange: (v: any) => void, aspect: number, guide?: "face" | "none",
- *   fit?: "cover" | "contain", maxHeight?: number, hint?: string }} props
+ *   fit?: "cover" | "contain", maxHeight?: number, hint?: string, background?: string }} props
+ * `background` = colour behind the photo in the crop (for a cut-out photo).
  */
-export function PhotoSlot({ title, value, onChange, aspect, guide = "none", fit = "cover", maxHeight = 360, hint }) {
+export function PhotoSlot({ title, value, onChange, aspect, guide = "none", fit = "cover", maxHeight = 360, hint, background }) {
   const toast = useToast();
   const changeId = useId();
 
@@ -72,6 +73,7 @@ export function PhotoSlot({ title, value, onChange, aspect, guide = "none", fit 
         guide={guide}
         fit={fit}
         maxHeight={maxHeight}
+        background={background}
       />
     </div>
   );

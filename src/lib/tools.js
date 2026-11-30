@@ -4,6 +4,7 @@
 
 export const toolGroups = [
   { id: "photo", label: "Photo studio", bangla: "ফটো স্টুডিও" },
+  { id: "admission", label: "Admission", bangla: "ভর্তি" },
   { id: "job", label: "Job application", bangla: "চাকরির আবেদন" },
   { id: "documents", label: "Deeds & documents", bangla: "দলিল ও চুক্তিপত্র" },
 ];
@@ -54,6 +55,16 @@ export const tools = [
     description: "Cut people out of any photo — transparent PNG or a new background colour. Many photos at once.",
     icon: "Eraser",
     keywords: "remove background bg erase transparent png cut out ব্যাকগ্রাউন্ড মুছুন",
+  },
+  {
+    slug: "admission-photo",
+    group: "admission",
+    name: "Admission photo & signature",
+    bangla: "ভর্তির ছবি ও স্বাক্ষর",
+    description: "Photo 300 × 300 px and signature 300 × 80 px as JPG, kept under the KB limit the form asks for.",
+    icon: "ImageDown",
+    keywords:
+      "admission photo signature resize 300x300 300x80 teletalk university college form apply kb ভর্তি ছবি স্বাক্ষর সিগনেচার রিসাইজ",
   },
   {
     slug: "cv-maker",

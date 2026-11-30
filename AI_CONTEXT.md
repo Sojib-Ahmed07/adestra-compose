@@ -7,7 +7,7 @@
 > create or change, list any `npm install` / `db:push` / env changes, and ask for the current contents of any file you need
 > to edit that you haven't been shown. **Never guess what an existing file contains.**
 
-Last updated: **27 Nov 2026 (2)** — NID box: empty boxes after the AI reading are filled from the offline double-check. Earlier today: deed writer: one-page হাওলাদনামা, জামিনদার সম্পর্ক (স্ত্রী / ছেলে), জন্ম নিবন্ধন নং. Before: **24 Nov 2026 (3)** — Joint photo rebuilt simple (2 sizes, blend slider, no effects, no overlap). Earlier today: Best NID reader (Cloudflare Workers AI, free) + offline double-check. Earlier: NID reader: scan / PDF pages split by white space; label-line junk and খান fixed. 23 Nov: NID reader tested on the owner's real cards; scans / PDF pages with both sides; Tools trimmed (PDF, Bangla typing, calculators, image resize, page arranger, job photo and shop accounts removed); address back to 5 boxes; NID address checked against Bangladesh's places list; order presets in Passport photo sheet.
+Last updated: **30 Nov 2026** — new Admission group: Admission photo & signature (300 × 300 / 300 × 80 JPG under a KB limit, background removal). Before: **27 Nov 2026 (2)** — NID box: empty boxes after the AI reading are filled from the offline double-check. Earlier today: deed writer: one-page হাওলাদনামা, জামিনদার সম্পর্ক (স্ত্রী / ছেলে), জন্ম নিবন্ধন নং. Before: **24 Nov 2026 (3)** — Joint photo rebuilt simple (2 sizes, blend slider, no effects, no overlap). Earlier today: Best NID reader (Cloudflare Workers AI, free) + offline double-check. Earlier: NID reader: scan / PDF pages split by white space; label-line junk and খান fixed. 23 Nov: NID reader tested on the owner's real cards; scans / PDF pages with both sides; Tools trimmed (PDF, Bangla typing, calculators, image resize, page arranger, job photo and shop accounts removed); address back to 5 boxes; NID address checked against Bangladesh's places list; order presets in Passport photo sheet.
 
 ---
 
@@ -151,7 +151,7 @@ npm run format                    # Prettier (printWidth 130)
     vendor); input short side 512, multiple of 32, RGB scaled to −1…1. `findViaPerson` always uses `{ local: true }`.
     `cloudCutoutReady()` (GET `/api/cutout` → `{ enabled }`, asked once), `getCutoutMode` / `setCutoutMode` (localStorage
     `cutout:mode`, best | offline). `components/photo/cutout-choice.jsx` = the "Background removal: Best (Cloudflare) /
-    Offline" control in Auto passport and Remove background; renders nothing unless the server is set up.
+    Offline" control in Auto passport, Remove background and Admission photo; renders nothing unless the server is set up.
   - **Best cut-out setup (free):** Cloudflare free account → Workers & Pages → Create Worker `shop-cutout` → paste
     `cloudflare/cutout-worker.js` → Deploy; Settings → Bindings → add **Images** named `IMAGES`; Settings → Variables and
     Secrets → Secret `SHOP_KEY` (long random text). Vercel → Settings → Environment Variables: `CUTOUT_URL` = the Worker's
@@ -440,6 +440,17 @@ npm run format                    # Prettier (printWidth 130)
   brightness-contrast-saturation); edits keyed by size + people count + part width. **Blend in the middle** slider 0–60 %
   (0 = straight line): each part reaches into its neighbour by half the blend and fades in with a `destination-in` gradient.
   Removed: auto cut-out, background colour, face touch-up, closeness, seam blur. Settings `joint-photo:simple`.
+- **Admission photo & signature (30 Nov)** — `components/tools/admission-photo.jsx`, group `admission` ("Admission",
+  ভর্তি), icon `ImageDown`. Two cards (`Part`): **Photo 300 × 300 px** (crop `cover`, face guide, default limit 100 KB)
+  and **Signature 300 × 80 px** (crop `contain`, default limit 60 KB). Output = `renderEdit` at the exact pixel size →
+  `encodeUnder(canvas, kb × 1024)` (JPG; red note when it can't get under the limit). Photo background: `BgPicker`
+  (Keep original = `KEEP`, default) — a colour runs `cutoutWhole(img)` once per photo (`started` ref; Best / Offline via
+  `CutoutChoice`) and the crop + output use the cut-out on that colour; the stored value always keeps the original image
+  (PhotoSlot gets `{ ...value, image: { ...image, img: cutout } }`, a new photo is told apart by `image.url`). Signature
+  "Remove background (white paper, dark ink)" (default on): `cleanAndTrim(img)` = `cleanSignature` on the whole photo
+  (≤ 2000 px; cleaning after framing failed — white letterbox bars fooled the paper level) → cut to the ink box (rows /
+  columns with ≥ 0.3 % dark pixels, 5 % room) so the signature fills the frame by itself. `PhotoSlot` got a `background`
+  prop (passed to CropEditor). Settings `admission-photo:settings` = `{ photoKb, signKb, clean, bg }`.
 - **Order presets** (`src/lib/photo/orders.js`, 23 Nov): `orderPresets` (4 passport, 5 passport, 4 passport + 2 stamp,
   3 + 4, 4 + 4, 8, 25, 8 stamp, e-passport, square visa), `sameOrder`, `validOrder` — used by Auto passport and Passport
   photo sheet. Photo sheet: tool-wide order (`photo-sheet:order` in localStorage) applied to every photo; each person
@@ -491,7 +502,7 @@ src/
     (app)/page.jsx                 tool hub (search)
     (app)/settings/page.jsx        Shop details · Team · My password (operators see My password only)
     (app)/tools/<slug>/page.jsx    one per tool: auto-passport, photo-sheet, remove-bg, joint-photo, id-card-print,
-                                   deed-writer, cv-maker
+                                   admission-photo, deed-writer, cv-maker
   components/
     ui/        button, form ("use client"), misc, interactive ("use client"), file-drop ("use client"), sortable.js
     shell/     app-shell (sidebar + mobile menu), tool-hub, tool-icon, login-form
@@ -562,6 +573,7 @@ Schema change → edit `schema.js`, tell the owner to run `npm run db:push`, upd
 
 | Date | Change | Next |
 | --- | --- | --- |
+| 2026-11-30 | **Admission photo & signature** (new group "Admission" / ভর্তি). Photo → **300 × 300 px** JPG, signature → **300 × 80 px** JPG, each kept under a KB limit (100 KB / 60 KB by default, changeable, remembered). Photo: crop with the face guide, **background**: keep original or remove it and put white / blue / any colour behind (Best on Cloudflare or Offline, same as Remove background). Signature: **remove background** (white paper, dark ink) — the signature is then cut to fit the frame by itself. Save photo / Save signature buttons, result shown at real size with its KB. No new packages, no DB change, no env change. | — |
 | 2026-11-27 | **NID box: address no longer missing in Best mode.** When the Cloudflare AI gives no address (or one that fails the places check), the offline double-check's reading now fills the empty boxes by itself, with a note "The AI left this empty — filled from the offline reader". Boxes the AI filled are not changed (differences still show "Use this"). The owner's clear old card (Nipun, রাজফুলবাড়িয়া) now fills গ্রাম, ডাকঘর, থানা, জেলা. No new packages, no DB change. | — |
 | 2026-11-27 | **One-page হাওলাদনামা** (from the owner's PDF). New deed template: ১ম পক্ষ দাতা, ২য় পক্ষ গ্রহিতা, any number of জামিনদার, then "আমি … তারিখে …র কাছ হইতে প্রতি মাসে লভ্যাংশের পরিমাণ … জানিয়া, … হাওলাত লইলাম।" (লভ্যাংশ can be left empty; amounts with words; editable), optional extra conditions, witnesses (default 2) and a signature line for every party and জামিনদার. Fits one stamp sheet by default (font shrinks a little if needed). Both হাওলাদনামা: each জামিনদার has a **সম্পর্ক** box (স্ত্রী, ছেলে…) printed as "জামিনদার (স্ত্রী)". Every person: new **জন্ম নিবন্ধন নং** box (for someone without an NID). No new packages, no DB change. | More deed templates |
 | 2026-11-24 | **Joint photo rebuilt simple.** Two sizes: **Original 2.5 × 1.9 in** (3 in a row on A4) and **Passport size** (turned, 5 in a row). Each person sits in their own part — no overlap. Size/position per person with the crop editor. One **Blend in the middle** slider (0 = straight line). All extra effects removed (auto cut-out, background, touch-up, closeness, blur). No new packages, no DB change. | Owner tries on real couple photos |
