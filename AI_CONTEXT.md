@@ -7,7 +7,7 @@
 > create or change, list any `npm install` / `db:push` / env changes, and ask for the current contents of any file you need
 > to edit that you haven't been shown. **Never guess what an existing file contains.**
 
-Last updated: **30 Nov 2026** — new Admission group: Admission photo & signature (300 × 300 / 300 × 80 JPG under a KB limit, background removal). Before: **27 Nov 2026 (2)** — NID box: empty boxes after the AI reading are filled from the offline double-check. Earlier today: deed writer: one-page হাওলাদনামা, জামিনদার সম্পর্ক (স্ত্রী / ছেলে), জন্ম নিবন্ধন নং. Before: **24 Nov 2026 (3)** — Joint photo rebuilt simple (2 sizes, blend slider, no effects, no overlap). Earlier today: Best NID reader (Cloudflare Workers AI, free) + offline double-check. Earlier: NID reader: scan / PDF pages split by white space; label-line junk and খান fixed. 23 Nov: NID reader tested on the owner's real cards; scans / PDF pages with both sides; Tools trimmed (PDF, Bangla typing, calculators, image resize, page arranger, job photo and shop accounts removed); address back to 5 boxes; NID address checked against Bangladesh's places list; order presets in Passport photo sheet.
+Last updated: **3 Dec 2026 (2)** — Outfit: no colour step on the throat (smooth skin-colour correction), women's dresses rebuilt (green kameez + orna, navy kameez, close necklines, nothing added), long hair / scarf kept over the new dress. Earlier today: Outfits trimmed to 2 shirts (men) + 2 dresses (women), white-shirt glitch fixed; Auto passport look made natural (no more "torch on the face"); deed writer bug sweep (Banglish spaces, digits, grammar, a crash in the vehicle deed). Before: **2 Dec 2026 (2)** — Auto colour no longer turns faces yellow; outfit join rebuilt (real head + neck kept, AI clothes laid on top). Earlier today: Outfit change in Auto passport (AI clothes via Cloudflare FLUX.2 klein, the real face and hair kept). Before: **30 Nov 2026** — new Admission group: Admission photo & signature (300 × 300 / 300 × 80 JPG under a KB limit, background removal). Before: **27 Nov 2026 (2)** — NID box: empty boxes after the AI reading are filled from the offline double-check. Earlier today: deed writer: one-page হাওলাদনামা, জামিনদার সম্পর্ক (স্ত্রী / ছেলে), জন্ম নিবন্ধন নং. Before: **24 Nov 2026 (3)** — Joint photo rebuilt simple (2 sizes, blend slider, no effects, no overlap). Earlier today: Best NID reader (Cloudflare Workers AI, free) + offline double-check. Earlier: NID reader: scan / PDF pages split by white space; label-line junk and খান fixed. 23 Nov: NID reader tested on the owner's real cards; scans / PDF pages with both sides; Tools trimmed (PDF, Bangla typing, calculators, image resize, page arranger, job photo and shop accounts removed); address back to 5 boxes; NID address checked against Bangladesh's places list; order presets in Passport photo sheet.
 
 ---
 
@@ -21,7 +21,7 @@ Last updated: **30 Nov 2026** — new Admission group: Admission photo & signatu
 | Inspiration | Feature set of sohozkaj.com and alltoolsbd.netlify.app (see §10). Build our own versions — never copy their text, template artwork or branding. |
 | Language | **JavaScript only** (`.js` / `.jsx`). No TypeScript files, no type annotations (JSDoc is fine). |
 | Stack | Next.js **16.4.6 (pinned)** (App Router, Turbopack) · React **19.3** · Tailwind CSS **4.3.4 (pinned, via `@tailwindcss/postcss`)** · lucide-react · zod **v4** · Better Auth **1.7** · Drizzle ORM + `pg` · Neon Postgres · pdf-lib (sheet PDFs) · fflate (ZIP, also builds the CV .docx) · @fontsource/poppins **5.3.0** (CV font) · avro-phonetic · tesseract.js **7** (NID reader) · onnxruntime-web (WASM) + MODNet model · MediaPipe Face Mesh (legacy) |
-| Privacy | Customer photos and documents are processed in the browser with `<canvas>`. **One exception (owner's decision, 18 Nov 2026):** the optional "Best" background removal sends the photo to the shop's own Cloudflare Worker (see §4 "Best cut-out"); "Offline" sends nothing. **Second exception (owner's decision, 24 Nov 2026):** the optional "Best (Cloudflare AI)" NID reader sends the card pictures to the same Worker (Workers AI: zero data retention, not used for training, also on the free plan); "Offline" sends nothing. Gemini's free tier was rejected for NIDs (Google may keep / human-review free-tier input; its terms forbid personal data there). The database holds logins and settings. (The shop-accounts tables are still in the schema but nothing uses them since 23 Nov — kept so no data is lost.) |
+| Privacy | Customer photos and documents are processed in the browser with `<canvas>`. **One exception (owner's decision, 18 Nov 2026):** the optional "Best" background removal sends the photo to the shop's own Cloudflare Worker (see §4 "Best cut-out"); "Offline" sends nothing. **Second exception (owner's decision, 24 Nov 2026):** the optional "Best (Cloudflare AI)" NID reader sends the card pictures to the same Worker (Workers AI: zero data retention, not used for training, also on the free plan); "Offline" sends nothing. **Third (owner's decision, 2 Dec 2026):** the optional **Outfit** tab in Auto passport sends a small (< 512 px) head-and-shoulders picture to the same Worker (Workers AI FLUX.2 [klein], zero data retention); nothing is sent unless staff press "Put on". Gemini's free tier was rejected for NIDs (Google may keep / human-review free-tier input; its terms forbid personal data there). The database holds logins and settings. (The shop-accounts tables are still in the schema but nothing uses them since 23 Nov — kept so no data is lost.) |
 | UI language | English labels with Bangla tool names/subtitles. Bangla text uses Noto Sans Bengali. |
 | Owner's machine | Windows, PowerShell. Node 20.9+. See §4 "Native files on Windows". |
 
@@ -174,6 +174,14 @@ npm run format                    # Prettier (printWidth 130)
     → gamma may go to 0.58 / 0.65. Tone also returns `faceY`, `sceneY`, `faceClipped` → portrait warnings "over-exposed"
     (> 12% blown or red > 245 or face > 90%) and "very dark" (face < 22% and scene < 25%). Tested on 112 variations of 7 shop
     photos (bulb / tube / shade light, dark, over-exposed, darker / fairer skin, 5 walls, WhatsApp quality, tilt, far).
+  - **Not yellow (2 Dec):** the owner's photos came out orange-yellow (skin hue ≈ 130°, colour strength 0.29–0.32 after
+    the fix). Causes: the "natural skin" range was 118°–142° / 0.19–0.31 and `skinBalance` aimed at 129° (yellowish), and
+    the levels stretch + brightness lift raised colour strength further (darker skin 0.30 → 0.39). Now: `NATURAL` = hue
+    114°–134°, strength 0.15–0.25; `skinBalance` target 124°, calms strength above 0.20 by 75 %, strength 0.9, gains
+    0.84–1.18; and `analyseTone` returns `chroma` (0.7–1) = balanced-skin strength ÷ strength after levels + curve, applied
+    in `toneCurvePixel` (colour scaled around grey) so a lifted face looks lit, not orange. Synthetic test (old → new):
+    warm WhatsApp skin 0.32 → 0.23, dim warm 0.36 → 0.24, darker 0.39 → 0.25, neutral 0.24 → 0.21, pale unchanged; hue
+    ≈ 129° → 124–126°. Checked in the browser on the owner's photo and a fair face.
   - **Auto colour rule (12 Nov): "do no harm".** The skin white balance only moves the hue a little (≤ ±0.4 rad × 0.7) and
     **never increases colour strength** (only calms skin above 0.24); gains 0.86–1.16 and brightness kept; no auto vibrance;
     S-curve 0.035; gamma 0.72–1.3. The old version boosted pale / flash faces to yellow — don't loosen the colour limits.
@@ -393,6 +401,12 @@ npm run format                    # Prettier (printWidth 130)
   - `components/tools/deed-writer.jsx` — template cards, people (each party; "NID থেকে পূরণ"; জামিনদার add / remove; "আগের মানুষ থেকে পূরণ" from `deed:people`, the
     last 80 people saved when printing), details, সাক্ষী card (count, optional name / address, fill from a saved person), wording/conditions editor, page settings (per template, `deed:page:<id>`),
     draft per template (`deed:draft:<id>`), Print (waits 350 ms so the last Banglish word converts).
+  - 3 Dec: `templates.js printable(tpl, d)` runs before `texts` / `blocks`: text / textarea / select fields and witness
+    name / address are trimmed (Banglish leaves a space at the end → "কুমিল্লা , থানা") and their digits made Bangla
+    ("এ 17/১"). Dates / money / numbers are not touched. Vehicle deed's "অন্যান্য বিবরণ" field is `details` (it was `extra`,
+    the same key as the added conditions → typing in it broke the page); `normalizeDeed` moves an old string `extra` over.
+    Wiped (empty) conditions are not printed. `two` / `countText` read Bangla digits too. Grammar: "সেলিম মিয়ার নিকট",
+    "রিনা আক্তারকে দিবে" (`toWhom`), "অটো রিকশার মূল্য" (`ofName`), "রংঃ সবুজ।".
 - **CV maker** (20 Nov, browser only, no DB) — like the shop's Word CV (A4, margins 20.3 mm top/bottom · 25.4 mm sides,
   Poppins 10 pt, "Resume Of" + name, photo top right, gradient heading bars in Times New Roman, ❖ Label : Value rows,
   bordered experience table, declaration + signature line):
@@ -451,6 +465,53 @@ npm run format                    # Prettier (printWidth 130)
   (≤ 2000 px; cleaning after framing failed — white letterbox bars fooled the paper level) → cut to the ink box (rows /
   columns with ≥ 0.3 % dark pixels, 5 % room) so the signature fills the frame by itself. `PhotoSlot` got a `background`
   prop (passed to CropEditor). Settings `admission-photo:settings` = `{ photoKb, signKb, clean, bg }`.
+- **Outfit change (2 Dec)** — Auto passport editor tab **Outfit** (`components/photo/outfit-panel.jsx`; shown only when
+  `outfitReady()` = GET `/api/outfit` `{ enabled }` and the face points are known). Each finished photo card also has a
+  **Change dress** button (`PersonCard onOutfit`, same condition) that opens the editor on that tab (`setAdjust({ id, tab:
+  "outfit", n })` → `PassportEditor openTab`) — added after the owner couldn't find the tab inside Edit. `lib/photo/ai/outfit.js`:
+  `OUTFITS` (**3 Dec, owner's choice: only** men: white formal shirt, light blue shirt; women: dark bottle-green kameez +
+  matching orna over both shoulders, plain navy kameez, both with a round neckline close to the neck, colours never
+  skin-like (maroon removed: it was read as skin) — suits, ties, blazers, panjabi and saree were removed because they glitched; nothing
+  over the head, because the real hair is kept), `outfitPrompt` (change only the clothes, keep person / head size / position /
+  framing, plain **medium grey #8a8a8a** background — light grey made a white shirt melt into the background; photoreal), `makeOutfit(portrait, id,
+  { quality, seed })`: the portrait's `fg` + `alpha` on grey → ≤ 508 px JPEG → POST `/api/outfit` (JSON { image, prompt,
+  width ≈ 864, height 1024, seed, quality }) → route forwards to `${CUTOUT_URL}/outfit` → Worker runs
+  `@cf/black-forest-labs/flux-2-klein-4b` (normal, ≈ 110 Neurons → ~80–90 a day free) or `flux-2-klein-9b` (high, ≈ 1,400
+  Neurons → ~6–7 a day; falls back to 4B if it fails) with multipart `prompt` + `input_image_0` (must be < 512 × 512) +
+  width / height / seed; answer `{ image: base64 }` → bytes. Browser: AI picture stretched to the portrait size →
+  `findFaces` → `similarity()` (least-squares scale + turn + shift over the 468 mesh points) lines it up with the real face
+  (warning when scale is off > 18 % or turned > 8°) → `joinOutfit({ W, H, base, alpha, ai, face, bg })` (pure,
+  Node-testable; **rebuilt 2 Dec** after the first real FLUX result showed a straight cut through the beard, no neck and a
+  flat cheek edge): **clothes mask** from the AI picture = below the jaw line (per column from the face-oval points `JAW`,
+  beside the face from halfway between cheek level and chin) × not background (distance to the AI's corner grey) × not skin
+  (Cb/Cr near the AI cheeks, greys / whites never count as skin) × not beard (dark in a thin band under the jaw, ±0.26–0.36
+  face widths, to jaw + 0.08–0.15 fh); cleaned (box blur r ≈ 1.2 % fh → smoothstep 0.35–0.65 → 1 px blur). **Keep mask** of
+  the real photo = everything above the jaw line (fast switch on the person, slow 0.3 fh fade on the background so the grey
+  has no line) + below it only real skin (the neck) and beard. Output = AI clothes on top, then real kept parts, else the AI
+  (neck / background) with its skin colour-matched to the real cheeks + the photo's grain. No fixed horizontal line anywhere.
+  Tested on the owner's own photo with a stand-in that recolours his suit (masks checked: head + neck into the collar V
+  kept, clothes follow the collar).
+  **3 Dec (2), after "colour mismatch on the throat" + "women's dresses are bad":** `joinOutfit` takes `group`.
+  Clothes mask: around the neck / chest any usual skin colour (`skinLocus`: Cb/Cr chroma 0.03–0.27, hue between red and
+  yellow) counts as skin, so an AI neck drawn in another tone is no longer taken for clothes. `evenNeck`: the AI's skin
+  below the jaw → the real cheeks' colour (chroma fully, brightness clamped to 78–97 % of the cheeks). `skinField`: smooth
+  per-channel log correction AI → real, measured on a coarse grid (fh/60) only where both pictures show the same skin
+  (real shown = keep ≥ 0.5, above chin + 0.7 fh, robust weight: brightness differing > ~20 % is not trusted), near (0.1
+  fh) and far (0.35 fh) blur levels, cheek ratio as fallback → applied to all non-clothes AI pixels below the eyes. The
+  prompt also asks to keep the person's own hair / head covering and to add nothing (jewellery, scarf, pins, logos…).
+  `hairBelowJaw`: hair colour from the top of the head in both pictures; columns beside the face (women: also the middle,
+  for a scarf) are followed down from just above the jaw while BOTH pictures show hair → the real hair goes on top of
+  the new clothes (men: only 0.35 fh down). No beard zone for women (a black top under the chin is not a beard).
+  Checked with a stand-in that draws a warmer / brighter neck, a lower neckline and paints over long hair: the throat
+  meets the real neck with no step; long hair stays whole over the dress.
+  The result
+  (same size as the portrait) becomes the person's `image` and is queued through `preparePortrait` again (matte, tone).
+  Person keeps `ownImage` / `ownPortrait` (every try starts from the real photo; "Back to own clothes"), `outfitTries`
+  (≤ 6, thumbnails, click to use) and `outfitUsed`. `usePortraits` only applies a finished portrait if the person still has
+  the same `image` (a try can be swapped mid-way); Auto passport keeps the editor open while a try is prepared. Settings
+  `outfit:choice`, `outfit:quality`. Tested end to end with a stand-in model (moves / resizes the person, drifts colour,
+  repaints clothes) — line-up, join, tries, back to own, errors (daily limit 429, 9B missing → 4B, old Worker → "paste the
+  new Worker code"); **not yet tested on the real FLUX.2 klein** — owner checks realism on real customer photos.
 - **Order presets** (`src/lib/photo/orders.js`, 23 Nov): `orderPresets` (4 passport, 5 passport, 4 passport + 2 stamp,
   3 + 4, 4 + 4, 8, 25, 8 stamp, e-passport, square visa), `sameOrder`, `validOrder` — used by Auto passport and Passport
   photo sheet. Photo sheet: tool-wide order (`photo-sheet:order` in localStorage) applied to every photo; each person
@@ -497,6 +558,7 @@ src/
     login/page.jsx                 shop name + LoginForm
     api/cutout/route.js            GET { enabled } · POST photo → Cloudflare Worker → PNG (login required, CUTOUT_URL/KEY)
     api/nid-read/route.js          GET { enabled } · POST { images } → Cloudflare Worker /nid → { model, data } (same env)
+    api/outfit/route.js            GET { enabled } · POST { image, prompt, width, height, seed, quality } → Worker /outfit → picture
     api/auth/[...all]/route.js     Better Auth      api/health/route.js → { ok, db }
     (app)/layout.jsx               requireUser + AppShell + ToastProvider
     (app)/page.jsx                 tool hub (search)
@@ -508,12 +570,12 @@ src/
     shell/     app-shell (sidebar + mobile menu), tool-hub, tool-icon, login-form
     settings/  settings-view
     photo/     crop-editor, photo-slot, sheet-panel, sheet-output, bg-picker, use-portraits.js, person-card, card-slot,
-               card-page, passport-editor, adjust-panel, cutout-choice
+               card-page, passport-editor, adjust-panel, cutout-choice, outfit-panel
     deeds/     deed-pages (DeedPages, blockHtml, deedPapers, deedFonts, defaultPageSettings), bn-input, nid-reader
     cv/        cv-pages (CvPages: measure → 2-page layout → preview + print copy)
     tools/     one client component per tool (same names as the slugs)
   lib/         tools.js (registry: groups + tools), utils.js, number-words.js, zip.js, use-stored.js,
-               photo/ (sizes, orders, image, sheet, export, signature, card, enhance, adjust, ai/ (faces, matte, portrait, tone, retouch, look)),
+               photo/ (sizes, orders, image, sheet, export, signature, card, enhance, adjust, ai/ (faces, matte, portrait, tone, retouch, look, outfit)),
                bangla/ (avro), deeds/ (format, templates, nid, nid-mode, nid-parse, nid-address, bd-places), cv/ (model, html, docx)
   db/          schema.js, index.js, url.js, add-user.js (`npm run user:add`)
   server/      auth.js, session.js (getCurrentUser, requireUser, requireOwner, getOwner, safeNext), errors.js,
@@ -525,7 +587,8 @@ scripts/copy-vendor.mjs   copies tesseract (worker, 3 core files, ben/eng data),
                           onnxruntime-web (ort.wasm.min.mjs + simd-threaded .mjs/.wasm), models/modnet.onnx (+ NOTICE) and
                           @mediapipe/face_mesh into public/vendor (postinstall / predev / prebuild; `npm run vendor`). ~80 MB.
 public/workers/matte.js   background-removal worker (committed)
-cloudflare/cutout-worker.js  the Cloudflare Worker for the Best cut-out (POST /) and the Best NID reader (POST /nid) — pasted
+cloudflare/cutout-worker.js  the Cloudflare Worker for the Best cut-out (POST /), the Best NID reader (POST /nid) and the
+                          outfit change (POST /outfit, FLUX.2 klein) — pasted
                           into Cloudflare's dashboard, not run by Next; bindings IMAGES + AI, secret SHOP_KEY
 ```
 
@@ -573,6 +636,11 @@ Schema change → edit `schema.js`, tell the owner to run `npm run db:push`, upd
 
 | Date | Change | Next |
 | --- | --- | --- |
+| 2026-12-03 | **Outfit: throat colour + women's dresses.** The AI's neck / chest is now colour-corrected to the customer's real skin, measured where both pictures show skin and blended smoothly — no colour step on the throat, also when the new neckline shows more skin. Women's dresses redone: **dark green kameez + orna over both shoulders** and **plain navy kameez**, both with a neat round neckline close to the neck; the AI is told to add nothing (no jewellery, scarf, pins, logos) and keep the hair as it is. Long hair (or a scarf) hanging over the shoulders is kept from the real photo on top of the new dress instead of being cut at the chin. Only `outfit.js` changed. No new packages, no DB change. | Owner tries on real customer photos (screenshot if anything still looks off) |
+| 2026-12-03 | **Outfits trimmed + natural look + deed fixes.** Outfit list is now only: men — white shirt, light blue shirt; women — salwar kameez + orna, plain kameez (ties / suits / saree removed, they glitched). White shirt fixed: the AI background is now medium grey (light grey made the white collar melt into it) and skin-colour matching is only done around the neck (it was tinting the white shirt). Auto passport: less brightening and much softer glow / smoothing on all 3 presets, so faces keep their shading and skin texture (no "torch on the face" look). Deed writer: spaces left by Banglish typing no longer show before commas / quotes; numbers typed in text boxes print in Bangla; "…মিয়ার নিকট", "…আক্তারকে দিবে", "অটো রিকশার মূল্য"; missing "।" in the 1-page vehicle deed; typing in the vehicle deed's "অন্যান্য বিবরণ" box no longer breaks the page; an emptied condition is no longer printed as a bare number; Bangla digits in number boxes (ভাড়ার তারিখ, মাস) now work. All pages opened, no errors; build green. No new packages, no DB change. | Owner tries women's outfits on the real AI; screenshot if the white shirt still glitches |
+| 2026-12-02 | **Auto passport no longer yellow + natural outfit join.** Auto colour was pushing every face towards orange-yellow (its "natural skin" target was too yellow and brightening made colours stronger); now skin comes out clean and neutral at the same brightness — darker skin keeps its depth, pale faces unchanged. Outfit: the first real result had a straight cut through the beard, no neck and a flat cheek edge; now the real head, beard and neck are kept and only the AI's clothes are laid on top, following the collar shape (like doing it by hand in Photoshop). No new packages, no DB change. | Owner checks real photos |
+| 2026-12-02 | **"Change dress" button** on every finished photo in Auto passport (next to Edit) — opens the editor straight on the Outfit tab. Only shows when Cloudflare is set up (CUTOUT_URL / CUTOUT_KEY on Vercel). No new packages, no DB change. | — |
+| 2026-12-02 | **Outfit change (shirt, suit, panjabi, saree…)** in Auto passport → Edit → **Outfit** tab. Pick an outfit (men: black / navy / grey suit + tie, blazer, white / light blue shirt, white panjabi; women: black blazer, salwar kameez + orna, saree) and **Put on**. The AI (FLUX.2 klein on the shop's own Cloudflare Worker, free) draws only the clothes; the customer's **real face, hair and ears are put back** on top, lined up with the face points, the neck colour-matched and joined softly under the chin — the face is never AI-made. Then the photo goes through the usual steps (background, crop, light). **Try again** for another version, click any try to use it, **Back to own clothes**. Quality Normal (≈ 80 a day free) / High (≈ 6 a day free), shared with the NID reader's daily allowance; never billed. Nothing over the head (hijab) — the real hair is kept. **Setup: paste the new Worker code** (no new binding, no new Vercel env). No new packages, no DB change. | Owner tests realism on real customer photos |
 | 2026-11-30 | **Admission photo & signature** (new group "Admission" / ভর্তি). Photo → **300 × 300 px** JPG, signature → **300 × 80 px** JPG, each kept under a KB limit (100 KB / 60 KB by default, changeable, remembered). Photo: crop with the face guide, **background**: keep original or remove it and put white / blue / any colour behind (Best on Cloudflare or Offline, same as Remove background). Signature: **remove background** (white paper, dark ink) — the signature is then cut to fit the frame by itself. Save photo / Save signature buttons, result shown at real size with its KB. No new packages, no DB change, no env change. | — |
 | 2026-11-27 | **NID box: address no longer missing in Best mode.** When the Cloudflare AI gives no address (or one that fails the places check), the offline double-check's reading now fills the empty boxes by itself, with a note "The AI left this empty — filled from the offline reader". Boxes the AI filled are not changed (differences still show "Use this"). The owner's clear old card (Nipun, রাজফুলবাড়িয়া) now fills গ্রাম, ডাকঘর, থানা, জেলা. No new packages, no DB change. | — |
 | 2026-11-27 | **One-page হাওলাদনামা** (from the owner's PDF). New deed template: ১ম পক্ষ দাতা, ২য় পক্ষ গ্রহিতা, any number of জামিনদার, then "আমি … তারিখে …র কাছ হইতে প্রতি মাসে লভ্যাংশের পরিমাণ … জানিয়া, … হাওলাত লইলাম।" (লভ্যাংশ can be left empty; amounts with words; editable), optional extra conditions, witnesses (default 2) and a signature line for every party and জামিনদার. Fits one stamp sheet by default (font shrinks a little if needed). Both হাওলাদনামা: each জামিনদার has a **সম্পর্ক** box (স্ত্রী, ছেলে…) printed as "জামিনদার (স্ত্রী)". Every person: new **জন্ম নিবন্ধন নং** box (for someone without an NID). No new packages, no DB change. | More deed templates |
@@ -623,7 +691,7 @@ Schema change → edit `schema.js`, tell the owner to run `npm run db:push`, upd
 5. **Documents & print** — 5a ✅ Deed writer with the owner's 4 templates (15 Nov). 5b ✅ CV maker (20 Nov). Still to come (send templates): deeds and applications (sale deed, mortgage/kot-bondhok, affidavit, applications), visiting cards,
    Halkhata cards, notices, certificates — fill-in templates with print/PDF.
 6. ✅ (mostly) **AI photo:** auto passport, background removal/colour, joint photo, card straightening — done offline in the photo
-   batch. Still open: outfit/suit change, upscale (would need an AI service — owner decides).
+   batch. Outfit change ✅ 2 Dec (Cloudflare FLUX.2 klein, real face kept). Still open: upscale.
 7. **Info:** job circular list, useful government links, service rate chart, form auto-fill extension.
 
 ---

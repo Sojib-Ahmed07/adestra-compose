@@ -20,7 +20,7 @@ export const stepText = {
 /**
  * A list of photos that are prepared automatically (face, background, colour), one at a time.
  * Each person: { id, name, image, status, portrait, manual, edits, look, strokes, strokesRev, bg, fix, copies, healSize,
- *   brush, warnings, error }. strokes hold background brush marks (erase / restore) and spot fixes (heal).
+ *   brush, warnings, error } (+ ownImage, ownPortrait, outfitTries, outfitUsed after an outfit — see outfit-panel.jsx). strokes hold background brush marks (erase / restore) and spot fixes (heal).
  * status: queued | face | background | colour (working) · done · error · manual (cropped by hand)
  */
 export function usePortraits({ max = Infinity } = {}) {
@@ -41,13 +41,16 @@ export function usePortraits({ max = Infinity } = {}) {
     const next = people.find((p) => p.status === "queued");
     if (!next) return;
     busy.current = true;
+    // Only apply results while the person still has the same photo (an outfit try can swap it mid-way).
+    const same = (patch) =>
+      setPeople((list) => list.map((p) => (p.id === next.id && p.image === next.image ? { ...p, ...patch } : p)));
     (async () => {
       try {
-        const portrait = await preparePortrait(next.image.img, { onStep: (status) => update(next.id, { status }) });
-        update(next.id, { status: "done", portrait, warnings: portrait.warnings, error: "" });
+        const portrait = await preparePortrait(next.image.img, { onStep: (status) => same({ status }) });
+        same({ status: "done", portrait, warnings: portrait.warnings, error: "" });
       } catch (err) {
         console.error(err);
-        update(next.id, { status: "error", error: err?.message || "Something went wrong with this photo." });
+        same({ status: "error", error: err?.message || "Something went wrong with this photo." });
       } finally {
         busy.current = false;
         setTick((t) => t + 1);

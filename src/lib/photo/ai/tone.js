@@ -13,7 +13,7 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /**
- * @typedef {{ gain: number[], lo: number, hi: number, curve: Float32Array, vibrance: number, faceY?: number|null,
+ * @typedef {{ gain: number[], lo: number, hi: number, curve: Float32Array, vibrance: number, chroma?: number, faceY?: number|null,
  *   sceneY?: number, faceClipped?: number }} Tone  (face / whole-photo brightness and blown-out share before the fix, for warnings)
  * curve: 1021 entries, brightness 0…255 in steps of 0.25 → new brightness 0…255.
  */
@@ -116,10 +116,12 @@ export function analyseTone(src, alpha, W, H, face) {
         const y = clamp((lum(skin.r * gain[0], skin.g * gain[1], skin.b * gain[2]) - lo) / Math.max(1, hi - lo), 0.04, 0.96);
         // Bright, fresh face (BD studio look) but still the same person: a dim face is lifted most of the way to ~62%,
         // a bright face is left alone, only a blown-out face is brought down. The gamma limit caps the lift.
-        const target = y < 0.62 ? y + (0.62 - y) * 0.7 : Math.min(y, 0.74);
+        // (3 Dec: was lifted 70 % of the way to 62 %, capped 74 % — faces looked flash-lit / "torch on the face".
+        //  Now half way to 56 %, capped 70 %: fresh but with the face's own light and shade.)
+        const target = y < 0.56 ? y + (0.56 - y) * 0.5 : Math.min(y, 0.7);
         // An under-exposed photo (the whole scene is dark, not just darker skin) may be lifted further.
         const sceneY0 = lum(sr, sg, sb) / Math.max(1, n) / 255;
-        const minGamma = sceneY0 < 0.3 ? 0.58 : sceneY0 < 0.4 ? 0.65 : 0.72;
+        const minGamma = sceneY0 < 0.3 ? 0.62 : sceneY0 < 0.4 ? 0.7 : 0.8;
         gamma = clamp(Math.log(target) / Math.log(y), minGamma, 1.3);
     }
     const contrast = 0.035; // soft S-curve strength (kept low: a stronger curve darkens mid-tone skin)
@@ -130,11 +132,27 @@ export function analyseTone(src, alpha, W, H, face) {
         x = sCurve(x, contrast); // leaves 0, 0.5 and 1 in place
         curve[i] = clamp(x, 0, 1) * 255;
     }
+    // Levels and the brightness lift make colours stronger (orange skin). Measure that on the balanced skin and take it
+    // back, so a lifted face looks lit, not yellow: `chroma` scales the colour around grey after the curve.
+    let chroma = 1;
+    if (skin && skin.n > 50) {
+        const strengthOf = (r, g, b) => {
+            const Y = 0.299 * r + 0.587 * g + 0.114 * b;
+            return Y > 8 ? Math.hypot(-0.168736 * r - 0.331264 * g + 0.5 * b, 0.5 * r - 0.418688 * g - 0.081312 * b) / Y : 0;
+        };
+        const bal = [skin.r * gain[0], skin.g * gain[1], skin.b * gain[2]];
+        const before = strengthOf(...bal);
+        const o = [0, 0, 0];
+        const pre = bal.map((v) => clamp(((v - lo) / Math.max(1, hi - lo)) * 255, 0, 255));
+        toneCurvePixel({ curve, vibrance: 0, chroma: 1 }, pre[0], pre[1], pre[2], o);
+        const after = strengthOf(...o);
+        if (after > before && after > 0) chroma = clamp(before / after, 0.7, 1);
+    }
     // Face brightness and blown-out share, for warnings (0…1).
     const faceY = skin && skin.n > 50 ? lum(skin.r, skin.g, skin.b) / 255 : null;
     const sceneY = lum(sr, sg, sb) / Math.max(1, n) / 255;
     const faceClipped = skin && skin.n > 50 ? Math.max(skin.clipped, skin.r > 245 ? 1 : 0) : 0;
-    return { gain, lo, hi, curve, vibrance: 0, faceY, sceneY, faceClipped };
+    return { gain, lo, hi, curve, vibrance: 0, chroma, faceY, sceneY, faceClipped };
 }
 
 /** Smooth S-curve: blend towards a smoothstep around the middle. */
@@ -185,9 +203,11 @@ function sampleSkin(src, alpha, W, H, f) {
 }
 
 const deg = Math.PI / 180;
+const NATURAL = { hue0: 114 * deg, hue1: 134 * deg, mag0: 0.15, mag1: 0.25 };
 /**
- * How far a skin colour is from natural skin (0 = natural). Natural = hue 118°–142° and colour strength 0.19–0.31 in the
- * Cb/Cr plane (measured on fair to dark Bangladeshi faces in normal light). Orange bulb light → too strong;
+ * How far a skin colour is from natural skin (0 = natural). Natural = hue 114°–134° and colour strength 0.15–0.25 in the
+ * Cb/Cr plane (2 Dec: was 118°–142° / 0.19–0.31, which counted orange-yellow WhatsApp skin as natural → yellow results;
+ * clean studio skin of fair to dark Bangladeshi faces sits around 120°–126°, 0.17–0.23). Orange bulb light → too strong;
  * tube light → too green (hue up); shade → too grey / pink (weak, hue down).
  */
 function skinOffNatural(r, g, b) {
@@ -195,8 +215,8 @@ function skinOffNatural(r, g, b) {
     if (Y < 8) return 0;
     const cb = (-0.168736 * r - 0.331264 * g + 0.5 * b) / Y;
     const cr = (0.5 * r - 0.418688 * g - 0.081312 * b) / Y;
-    const hue = clamp(Math.atan2(cr, cb), 118 * deg, 142 * deg);
-    const mag = clamp(Math.hypot(cb, cr), 0.19, 0.31);
+    const hue = clamp(Math.atan2(cr, cb), NATURAL.hue0, NATURAL.hue1);
+    const mag = clamp(Math.hypot(cb, cr), NATURAL.mag0, NATURAL.mag1);
     return Math.hypot(cb - Math.cos(hue) * mag, cr - Math.sin(hue) * mag);
 }
 
@@ -211,9 +231,9 @@ function skinToNatural(r, g, b) {
     const cr = (0.5 * r - 0.418688 * g - 0.081312 * b) / Y;
     const hue0 = Math.atan2(cr, cb);
     const mag0 = Math.hypot(cb, cr);
-    const hue = clamp(hue0, 118 * deg, 142 * deg);
+    const hue = clamp(hue0, NATURAL.hue0, NATURAL.hue1);
     const hueOff = Math.abs(hue - hue0) > 8 * deg;
-    const mag = clamp(mag0, hueOff ? 0.19 : 0, 0.31);
+    const mag = clamp(mag0, hueOff ? NATURAL.mag0 : 0, NATURAL.mag1);
     const k = 0.75;
     const tcb = (cb + (Math.cos(hue) * mag - cb) * k) * Y;
     const tcr = (cr + (Math.sin(hue) * mag - cr) * k) * Y;
@@ -278,8 +298,8 @@ function skinBalance(r, g, b) {
     if (Y < 8) return [1, 1, 1];
     const cb = (-0.168736 * r - 0.331264 * g + 0.5 * b) / Y;
     const cr = (0.5 * r - 0.418688 * g - 0.081312 * b) / Y;
-    // Natural skin hue is around atan2(0.18, −0.145).
-    const tHue = Math.atan2(0.18, -0.145);
+    // Clean studio skin hue ≈ 124° (2 Dec: was 129°, a little yellow).
+    const tHue = 124 * deg;
     const hue = Math.atan2(cr, cb);
     let dh = tHue - hue;
     while (dh > Math.PI) dh -= 2 * Math.PI;
@@ -287,15 +307,15 @@ function skinBalance(r, g, b) {
     const mag = Math.hypot(cb, cr);
     // Small hue moves only (a strong "wrong" hue is more likely odd light on one side than a real cast).
     const newHue = hue + clamp(dh, -0.4, 0.4) * 0.7;
-    // Never add colour; only calm down skin that is clearly too orange / yellow / red.
-    const newMag = mag > 0.24 ? 0.24 + (mag - 0.24) * 0.5 : mag;
+    // Never add colour; calm down skin that is too orange / yellow / red (above 0.20, by 75 %).
+    const newMag = mag > 0.2 ? 0.2 + (mag - 0.2) * 0.25 : mag;
     const tcb = Math.cos(newHue) * newMag * Y;
     const tcr = Math.sin(newHue) * newMag * Y;
     const tr = Y + 1.402 * tcr;
     const tg = Y - 0.344136 * tcb - 0.714136 * tcr;
     const tb = Y + 1.772 * tcb;
-    const strength = 0.8;
-    const gains = [tr / r, tg / g, tb / b].map((k) => clamp(1 + (k - 1) * strength, 0.86, 1.16));
+    const strength = 0.9;
+    const gains = [tr / r, tg / g, tb / b].map((k) => clamp(1 + (k - 1) * strength, 0.84, 1.18));
     // Keep brightness the same (gains only change colour).
     const before = 0.299 * r + 0.587 * g + 0.114 * b;
     const after = 0.299 * r * gains[0] + 0.587 * g * gains[1] + 0.114 * b * gains[2];
@@ -342,6 +362,12 @@ export function toneCurvePixel(t, r, g, b, out) {
             g = (g * 255) / m2;
             b = (b * 255) / m2;
         }
+    }
+    if (t.chroma && t.chroma !== 1) {
+        const grey = lum(r, g, b);
+        r = grey + (r - grey) * t.chroma;
+        g = grey + (g - grey) * t.chroma;
+        b = grey + (b - grey) * t.chroma;
     }
     if (t.vibrance) {
         const mx2 = Math.max(r, g, b);

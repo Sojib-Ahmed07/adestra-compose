@@ -39,37 +39,39 @@ export const retouchKeys = ["glow", "blemish", "smooth", "even", "shine", "darkC
 /** One-tap touch-up levels. */
 export const beautyPresets = {
     off: { label: "Off", look: {} },
+    // 3 Dec: all levels made gentler — the old ones (glow 40, smooth 32…) gave a flat, flash-lit, plastic face.
+    // Natural = spots and shine away, skin texture and the face's own shading kept, a little clarity for a fresh look.
     natural: {
         label: "Natural",
-        look: { glow: 40, blemish: 70, smooth: 32, even: 35, shine: 30, darkCircles: 40, eyes: 20, sharpen: 20 },
+        look: { glow: 12, blemish: 70, smooth: 14, even: 18, shine: 35, darkCircles: 25, eyes: 10, sharpen: 18, clarity: 6 },
     },
     studio: {
         label: "Studio",
         look: {
-            glow: 55,
+            glow: 25,
             blemish: 85,
-            smooth: 48,
-            even: 50,
-            shine: 50,
-            darkCircles: 55,
-            eyes: 35,
-            teeth: 30,
-            sharpen: 25,
+            smooth: 26,
+            even: 30,
+            shine: 45,
+            darkCircles: 40,
+            eyes: 18,
+            teeth: 20,
+            sharpen: 22,
             clarity: 8,
         },
     },
     strong: {
         label: "Strong",
         look: {
-            glow: 70,
+            glow: 40,
             blemish: 100,
-            smooth: 70,
-            even: 65,
-            shine: 65,
-            darkCircles: 70,
-            eyes: 45,
-            teeth: 45,
-            sharpen: 25,
+            smooth: 42,
+            even: 45,
+            shine: 55,
+            darkCircles: 55,
+            eyes: 28,
+            teeth: 30,
+            sharpen: 22,
             clarity: 8,
         },
     },
@@ -531,16 +533,17 @@ export function retouchFace(rgb, W, H, face, look) {
             if (m < 0.01) continue;
             const L = L0[i];
             if (L < 1) continue;
-            const g = 0.45 * gw * m;
+            // (3 Dec: lift 0.45 → 0.3 and the hazy glow 0.18 → 0.06 — the haze filled in the face's shading)
+            const g = 0.3 * gw * m;
             let nl = (L * (1 + g)) / (1 + (g * L) / 255); // soft lift, never clips
-            nl += (255 - nl) * (Lb[i] / 255) * 0.18 * gw * m; // soft diffused glow from the light around
+            nl += (255 - nl) * (Lb[i] / 255) * 0.06 * gw * m; // a little diffused glow from the light around
             const k = nl / L;
             let r = R[i] * k,
                 g2 = G[i] * k,
                 b = B[i] * k;
             // A little less colour = clearer, less dull/ruddy skin; the hue (warmth) stays.
             const grey = lum(r, g2, b);
-            const c = 1 - 0.12 * gw * m;
+            const c = 1 - 0.06 * gw * m;
             r = grey + (r - grey) * c;
             g2 = grey + (g2 - grey) * c;
             b = grey + (b - grey) * c;

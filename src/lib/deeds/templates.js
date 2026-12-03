@@ -50,6 +50,9 @@ const joinBn = (names) => (names.length < 2 ? names.join("") : `${names.slice(0,
 /** The witnesses of a deed (always a list; old drafts had only a number). */
 export const witnessesOf = (d) => (Array.isArray(d.witnessList) ? d.witnessList : []);
 
+/** "রিনা আক্তার" → "রিনা আক্তারকে" (a blank "........" keeps a space). */
+const toWhom = (name) => (/\.$/.test(name) ? `${name} কে` : `${name}কে`);
+
 const num = (v, d = 0) => {
     const n = Number(String(v ?? "").replace(/[০-৯]/g, (c) => "০১২৩৪৫৬৭৮৯".indexOf(c)));
     return Number.isFinite(n) && n > 0 ? n : d;
@@ -119,7 +122,7 @@ const officeRent = {
             {
                 id: "c3",
                 clause: true,
-                text: `অত্র ${k.er} মাসিক ভাড়া ${takaText(d.rent)} ধার্য করা হইল যাহা ইংরেজী মাসের ক্যালেন্ডার অনুযায়ী চলতি মাসের ভাড়া মাসের ${two(d.payFrom)} তারিখ হইতে ${two(d.payTo)} তারিখের মধ্যে দ্বিতীয় পক্ষ প্রথম পক্ষের বরাবরে পরিশোধ করিবেন।`,
+                text: `অত্র ${k.er} মাসিক ভাড়া ${takaText(d.rent)} ধার্য করা হইল যাহা ইংরেজী মাসের ক্যালেন্ডার অনুযায়ী চলতি মাসের ভাড়া মাসের ${two(num(d.payFrom, 1))} তারিখ হইতে ${two(num(d.payTo, 10))} তারিখের মধ্যে দ্বিতীয় পক্ষ প্রথম পক্ষের বরাবরে পরিশোধ করিবেন।`,
             },
             {
                 id: "c4",
@@ -241,12 +244,12 @@ const moneyLend = {
             {
                 id: "intro",
                 label: "শুরুর অংশ",
-                text: `পরম করুণাময় মহান আল্লাহ তাআলার নাম স্মরণ করিয়া নগদ টাকা গ্রহণের চুক্তিনামা দলিলের বর্ণনা লিখিতে আরম্ভ করিলাম। আমি দ্বিতীয় পক্ষ ${taker} প্রয়োজনের জন্য প্রথম পক্ষ ${giver} এর নিকট হইতে নগদ ${amt} নিম্নে শর্ত সাপেক্ষে গ্রহণ করিলাম।`,
+                text: `পরম করুণাময় মহান আল্লাহ তাআলার নাম স্মরণ করিয়া নগদ টাকা গ্রহণের চুক্তিনামা দলিলের বর্ণনা লিখিতে আরম্ভ করিলাম। আমি দ্বিতীয় পক্ষ ${taker} প্রয়োজনের জন্য প্রথম পক্ষ ${ofName(giver)} নিকট হইতে নগদ ${amt} নিম্নে শর্ত সাপেক্ষে গ্রহণ করিলাম।`,
             },
             {
                 id: "c1",
                 clause: true,
-                text: `${bnDate(d.date)} ইং তারিখে ${amt} ১ম পক্ষ ${giver} ২য় পক্ষ ${taker} কে দিবে। ১ম পক্ষ তার সম্পূর্ণ ${amt} যেকোন সময় চাইলে ২য় পক্ষ তাহা ${countText(num(d.returnDays, 30))} দিনের মধ্যে দিতে বাধ্য থাকিবে${hasG ? `, এবং উক্ত টাকা ২য় পক্ষ দিতে না পারিলে বা অস্বীকার করিলে ${G.length > 1 ? "জামিনদারগণ" : "জামিনদার"} (${joinBn(G.map(nameOf))}) দিতে বাধ্য থাকিবে` : ""}।`,
+                text: `${bnDate(d.date)} ইং তারিখে ${amt} ১ম পক্ষ ${giver} ২য় পক্ষ ${toWhom(taker)} দিবে। ১ম পক্ষ তার সম্পূর্ণ ${amt} যেকোন সময় চাইলে ২য় পক্ষ তাহা ${countText(num(d.returnDays, 30))} দিনের মধ্যে দিতে বাধ্য থাকিবে${hasG ? `, এবং উক্ত টাকা ২য় পক্ষ দিতে না পারিলে বা অস্বীকার করিলে ${G.length > 1 ? "জামিনদারগণ" : "জামিনদার"} (${joinBn(G.map(nameOf))}) দিতে বাধ্য থাকিবে` : ""}।`,
             },
         ];
         if (money(d.profit)) {
@@ -378,7 +381,7 @@ const vehicleSale = {
         { key: "maker", label: "প্রস্তুতকারক", type: "text", default: "" },
         { key: "colour", label: "গাড়ীর রং", type: "text", default: "" },
         { key: "battery", label: "ব্যাটারী", type: "text", default: "" },
-        { key: "extra", label: "অন্যান্য বিবরণ (চেসিস / রেজি. নং ইত্যাদি)", type: "text", default: "" },
+        { key: "details", label: "অন্যান্য বিবরণ (চেসিস / রেজি. নং ইত্যাদি)", type: "text", default: "" },
         { key: "price", label: "বিক্রয় মূল্য (টাকা)", type: "money", default: "" },
         { key: "date", label: "মালিকানা হস্তান্তরের তারিখ", type: "date", default: () => todayIso() },
     ],
@@ -429,7 +432,7 @@ const vehicleSale = {
         if (d.maker) rows.push(["প্রস্তুতকারক:", d.maker]);
         if (d.colour) rows.push(["গাড়ীর রং:", d.colour]);
         if (d.battery) rows.push(["ব্যাটারী:", d.battery]);
-        if (d.extra) rows.push(["অন্যান্য:", bn(d.extra)]);
+        if (d.details) rows.push(["অন্যান্য:", d.details]);
         const W = witnessesOf(d);
         const w = W.length;
         return [
@@ -492,11 +495,11 @@ const vehicleSaleShort = {
                 label: "মূল অংশ",
                 text: `পরম করুণাময় আল্লাহর নাম স্মরণ করিয়া অত্র ${n} টি ${V} ক্রয় ও বিক্রয়ের চুক্তিনামা দলিলের বর্ণনা আরম্ভ করিলাম। যেহেতু আমি প্রথম পক্ষের স্বত্ব দখলীয় ${n} টি ${V}${d.colour ? ` (${d.colour} রঙের)` : ""} ${takaText(d.price)}য় ${d.pay || "নগদে"} বিক্রয় করার প্রস্তাব করিলে আপনি দ্বিতীয় পক্ষ উহা ক্রয় করার ইচ্ছা প্রকাশ করিলে আমরা উভয় পক্ষদ্বয়ের মধ্যে আলাপ আলোচনার সাপেক্ষে নিম্ন বর্ণিত শর্তাবলীসমূহ উভয় পক্ষ মানিয়া নিয়া অত্র ক্রয়-বিক্রয়ের চুক্তিনামা স্বাক্ষর করিয়া আমি দ্বিতীয় পক্ষ ক্রয় করিলাম এবং আমি প্রথম পক্ষ আপনি দ্বিতীয় পক্ষের নিকট বিক্রয় করিলাম।`,
             },
-            { id: "c1", clause: true, text: `${V}র মূল্য ${money(d.price) || "........"} টাকা।` },
+            { id: "c1", clause: true, text: `${ofName(V)} মূল্য ${money(d.price) || "........"} টাকা।` },
             { id: "c2", clause: true, text: `${V}টি ${d.pay || "নগদে"} ক্রয় করা হইল।` },
         ];
-        if (d.colour) list.push({ id: "c3", clause: true, text: `রংঃ ${d.colour}` });
-        if (d.battery) list.push({ id: "c4", clause: true, text: `ব্যাটারীঃ ${d.battery}` });
+        if (d.colour) list.push({ id: "c3", clause: true, text: `রংঃ ${d.colour}।` });
+        if (d.battery) list.push({ id: "c4", clause: true, text: `ব্যাটারীঃ ${d.battery}।` });
         return list;
     },
     blocks(d, T) {
@@ -549,6 +552,14 @@ export function normalizeDeed(tpl, saved, emptyPerson) {
     const base = emptyDeed(tpl, emptyPerson);
     if (!saved || typeof saved !== "object") return base;
     const d = { ...base, ...saved, edits: saved.edits ?? {}, extra: saved.extra ?? [], removed: saved.removed ?? [] };
+    // the vehicle deed's "অন্যান্য বিবরণ" box was called `extra` — the same name as the added conditions, so typing
+    // in it broke the page. It is `details` now; old drafts are moved over.
+    if (!Array.isArray(d.extra)) {
+        if (typeof d.extra === "string" && d.extra.trim() && !d.details) d.details = d.extra;
+        d.extra = [];
+    }
+    if (!Array.isArray(d.removed)) d.removed = [];
+    if (!d.edits || typeof d.edits !== "object") d.edits = {};
     for (const p of tpl.people) {
         if (!p.multiple) continue;
         if (!Array.isArray(d[p.key])) d[p.key] = [];
@@ -565,6 +576,21 @@ export function normalizeDeed(tpl, saved, emptyPerson) {
     return d;
 }
 
+/**
+ * The form as it is printed: typed words lose the space that Banglish typing leaves at the end (it made
+ * "কুমিল্লা , থানা" and "“…সার্ভিসিং ”"), and their digits are written in Bangla ("এ 17/১" → "এ ১৭/১").
+ * Dates, money and numbers are left alone (they are read as numbers).
+ */
+function printable(tpl, d) {
+    if (!d || d.__printable) return d;
+    const out = { ...d, __printable: true };
+    for (const f of tpl.fields) {
+        if (f.type === "text" || f.type === "textarea" || f.type === "select") out[f.key] = bn(String(d[f.key] ?? "").trim());
+    }
+    out.witnessList = witnessesOf(d).map((w) => ({ ...w, name: bn(String(w?.name ?? "").trim()), address: bn(String(w?.address ?? "").trim()) }));
+    return out;
+}
+
 /** Guarantors with a name (the empty boxes are not printed). */
 function guarantorsOf(d) {
     return (Array.isArray(d.guarantors) ? d.guarantors : []).filter((g) => g?.name?.trim());
@@ -575,6 +601,7 @@ function guarantorsOf(d) {
  * @returns {{ list: { id, label?, clause?, text, auto: string, edited: boolean }[], byId: object, clauses: string[] }}
  */
 export function resolveTexts(tpl, d) {
+    d = printable(tpl, d);
     const list = tpl.texts(d).map((x) => {
         const edited = typeof d.edits?.[x.id] === "string";
         return { ...x, auto: x.text, text: edited ? d.edits[x.id] : x.text, edited };
@@ -582,14 +609,16 @@ export function resolveTexts(tpl, d) {
     const byId = Object.fromEntries(list.filter((x) => !x.clause).map((x) => [x.id, x.text]));
     const removed = new Set(d.removed || []);
     const clauses = [
-        ...list.filter((x) => x.clause && !removed.has(x.id)).map((x) => x.text),
-        ...(d.extra || []).filter((t) => t && t.trim()),
+        // a condition whose text was wiped is left out (it printed a bare "৩।")
+        ...list.filter((x) => x.clause && !removed.has(x.id) && String(x.text ?? "").trim()).map((x) => String(x.text).trim()),
+        ...(d.extra || []).map((t) => String(t ?? "").trim()).filter(Boolean),
     ];
     return { list, byId, clauses };
 }
 
 /** All blocks for printing. ctx.pages = how many sheets (for "৩ (তিন) ফর্দে"). */
 export function buildDeed(tpl, d, ctx = { pages: 1 }) {
+    d = printable(tpl, d);
     const T = resolveTexts(tpl, d);
     return tpl.blocks(d, { ...T.byId, clauses: T.clauses }, ctx);
-}
+}

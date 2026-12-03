@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Plus, UserPlus, X } from "lucide-react";
 import { renderPortrait } from "@/lib/photo/ai/look";
+import { outfitReady } from "@/lib/photo/ai/outfit";
 import { headSizes, passportEdit } from "@/lib/photo/ai/portrait";
 import { beautyPresets } from "@/lib/photo/ai/retouch";
 import { defaultEdit, renderEdit } from "@/lib/photo/image";
@@ -47,7 +48,16 @@ const validSettings = (s) =>
 export function AutoPassportTool() {
   const [settings, setSettings] = useStoredState("auto-passport:settings", DEFAULTS, validSettings);
   const { people, addFiles, update, lookToAll, remove: removePerson, clear, working } = usePortraits();
-  const [adjust, setAdjust] = useState(null); // { id } — the photo open in the editor
+  const [adjust, setAdjust] = useState(null); // { id, tab?, n? } — the photo open in the editor (tab: open on that tab)
+  // "Change dress" on each photo: only when the outfit change is set up on the server.
+  const [outfitOn, setOutfitOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    outfitReady().then((on) => live && setOutfitOn(on));
+    return () => {
+      live = false;
+    };
+  }, []);
   const set = (patch) => setSettings((s) => ({ ...s, ...patch }));
   const remove = (id) => {
     removePerson(id);
@@ -126,7 +136,10 @@ export function AutoPassportTool() {
   const setRow = (i, patch) => set({ order: settings.order.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   const usesCustom = settings.order.some((r) => r.sizeId === "custom");
 
-  const adjusting = adjust ? people.find((p) => p.id === adjust.id && (p.status === "done" || p.manual)) : null;
+  // (an outfit try being prepared keeps the editor open on the previous portrait)
+  const adjusting = adjust
+    ? people.find((p) => p.id === adjust.id && (p.status === "done" || p.manual || (p.ownImage && p.portrait)))
+    : null;
   const rows = settings.order.map((r) => ({ ...sizeOfRow(r), copies: r.copies }));
 
   return (
@@ -275,6 +288,11 @@ export function AutoPassportTool() {
                     previewKey={`${looksKey(p)}|${JSON.stringify(settings.order[0])}|${JSON.stringify(p.edits)}|${p.status}`}
                     active={adjust?.id === p.id}
                     onAdjust={() => setAdjust({ id: p.id })}
+                    onOutfit={
+                      outfitOn
+                        ? () => setAdjust({ id: p.id, tab: "outfit", n: Date.now() })
+                        : undefined
+                    }
                     onRemove={() => remove(p.id)}
                     onRetry={() => update(p.id, { status: "queued", error: "" })}
                     onManual={() => {
@@ -305,6 +323,7 @@ export function AutoPassportTool() {
             <PassportEditor
               key={adjusting.id}
               p={adjusting}
+              openTab={adjust?.tab ? { tab: adjust.tab, n: adjust.n } : null}
               rows={rows}
               head={head}
               globalBg={settings.bg}

@@ -24,11 +24,14 @@ export function moneyWords(v) {
 /** 50000 → "৫০,০০০/- (পঞ্চাশ হাজার) টাকা" */
 export const takaText = (v) => (money(v) ? `${money(v)} (${moneyWords(v)}) টাকা` : "........ টাকা");
 
+/** A typed whole number, Bangla or English digits ("১০" or "10") → 10 ; 0 when it isn't one. */
+const whole = (n) => Math.max(0, Math.floor(Number(String(n ?? "").trim().replace(/[০-৯]/g, (c) => "০১২৩৪৫৬৭৮৯".indexOf(c))) || 0));
+
 /** A whole number as Bangla digits, two places: 5 → "০৫". */
-export const two = (n) => bn(String(Math.max(0, Math.floor(Number(n) || 0))).padStart(2, "0"));
+export const two = (n) => bn(String(whole(n)).padStart(2, "0"));
 
 /** 3 → "০৩ (তিন)" */
-export const countText = (n) => `${two(n)} (${bnWords(Math.max(0, Math.floor(Number(n) || 0)))})`;
+export const countText = (n) => `${two(n)} (${bnWords(whole(n))})`;
 
 /** "2026-10-01" → "০১/১০/২০২৬" ; blank line when empty. */
 export function bnDate(iso) {
@@ -195,4 +198,4 @@ export const ofName = (name) => {
 };
 
 /** Short name for use inside sentences. */
-export const nameOf = (p) => clean(p?.name) || "............";
+export const nameOf = (p) => clean(p?.name) || "............";

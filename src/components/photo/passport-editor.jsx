@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { histogram } from "@/lib/photo/adjust";
 import { defaultLook, enhanceLook, renderPortrait } from "@/lib/photo/ai/look";
+import { outfitReady } from "@/lib/photo/ai/outfit";
 import { passportEdit } from "@/lib/photo/ai/portrait";
 import { beautyPresets, retouchKeys } from "@/lib/photo/ai/retouch";
 import { defaultEdit, renderEdit, srcH, srcW } from "@/lib/photo/image";
@@ -30,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { AdjustPanel } from "./adjust-panel";
 import { BgPicker, KEEP } from "./bg-picker";
 import { CropEditor } from "./crop-editor";
+import { OutfitPanel } from "./outfit-panel";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Select } from "@/components/ui/form";
 import { Segmented, Slider, Stepper } from "@/components/ui/interactive";
@@ -88,13 +90,27 @@ export function PassportEditor({
   onChange,
   onLookToAll,
   onClose,
+  openTab = null, // { tab, n } — open on this tab (e.g. "outfit" from the photo's Change dress button)
 }) {
-  const [tab, setTab] = useState("position");
+  const [tab, setTab] = useState(openTab?.tab ?? "position");
+  useEffect(() => {
+    if (openTab?.tab) setTab(openTab.tab);
+  }, [openTab?.tab, openTab?.n]);
   const [rowIdx, setRowIdx] = useState(0);
   const row = rows[Math.min(rowIdx, rows.length - 1)];
   const sizeKey = `${row.w}x${row.h}`;
   const auto = Boolean(p.portrait);
   const hasFace = Boolean(p.portrait?.face?.pts);
+  // Outfit tab: only when the Cloudflare Worker is set up (and the face points are known).
+  const [outfitOn, setOutfitOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    outfitReady().then((on) => live && setOutfitOn(on));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const shownTabs = outfitOn && (hasFace || p.ownPortrait) ? [...tabs, { value: "outfit", label: "Outfit" }] : tabs;
 
   // History (Ctrl+Z / Ctrl+Shift+Z): every change saves how the photo was before it.
   const pRef = useRef(p);
@@ -325,7 +341,7 @@ export function PassportEditor({
         </div>
       </div>
 
-      {auto ? <Segmented options={tabs} value={tab} onChange={setTab} size="sm" className="w-full overflow-x-auto" /> : null}
+      {auto ? <Segmented options={shownTabs} value={tab} onChange={setTab} size="sm" className="w-full overflow-x-auto" /> : null}
 
       {tab === "position" || !auto ? (
         <div className="space-y-4">
@@ -448,6 +464,7 @@ export function PassportEditor({
                 </p>
               </>
             ) : null}
+            {tab === "outfit" ? <OutfitPanel p={p} onChange={onChange} /> : null}
             {tab === "adjust" ? (
               <AdjustPanel value={own.adj ?? null} base={base} onChange={(adj, now) => changeLook({ adj }, now)} />
             ) : null}

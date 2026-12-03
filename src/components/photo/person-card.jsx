@@ -2,15 +2,16 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Hand, Loader2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Hand, Loader2, RefreshCw, Shirt, SlidersHorizontal, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { stepText } from "./use-portraits";
 
 /**
  * One photo in an automatic photo list: preview (or the original while working), status, warnings and actions.
  * `preview` returns a canvas of the finished photo; it is redrawn when `previewKey` changes.
+ * `onOutfit` (optional) shows a "Change dress" button on a finished automatic photo.
  */
-export function PersonCard({ p, preview, previewKey, active, onAdjust, onRemove, onRetry, onManual, onMove }) {
+export function PersonCard({ p, preview, previewKey, active, onAdjust, onOutfit, onRemove, onRetry, onManual, onMove }) {
   const ref = useRef(null);
   useEffect(() => {
     const c = ref.current;
@@ -63,6 +64,11 @@ export function PersonCard({ p, preview, previewKey, active, onAdjust, onRemove,
           {p.status === "done" || p.manual ? (
             <SmallButton onClick={onAdjust}>
               <SlidersHorizontal className="h-3.5 w-3.5" /> Edit
+            </SmallButton>
+          ) : null}
+          {onOutfit && p.portrait && !p.manual ? (
+            <SmallButton onClick={onOutfit}>
+              <Shirt className="h-3.5 w-3.5" /> Change dress
             </SmallButton>
           ) : null}
           {p.status === "error" ? (
