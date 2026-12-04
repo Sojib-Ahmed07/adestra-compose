@@ -1,7 +1,7 @@
 // src/components/shell/tool-icon.jsx
-import { Eraser, FileUser, IdCard, ImageDown, LayoutGrid, ScrollText, Users, Wand2, Wrench } from "lucide-react";
+import { Eraser, FileUser, IdCard, ImageDown, LayoutGrid, ScanLine, ScrollText, Users, Wand2, Wrench } from "lucide-react";
 
-const icons = { Eraser, FileUser, IdCard, ImageDown, LayoutGrid, ScrollText, Users, Wand2 };
+const icons = { Eraser, FileUser, IdCard, ImageDown, LayoutGrid, ScanLine, ScrollText, Users, Wand2 };
 
 export function ToolIcon({ name, className }) {
   const Icon = icons[name] ?? Wrench;

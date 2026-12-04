@@ -7,7 +7,7 @@
 > create or change, list any `npm install` / `db:push` / env changes, and ask for the current contents of any file you need
 > to edit that you haven't been shown. **Never guess what an existing file contains.**
 
-Last updated: **3 Dec 2026 (2)** — Outfit: no colour step on the throat (smooth skin-colour correction), women's dresses rebuilt (green kameez + orna, navy kameez, close necklines, nothing added), long hair / scarf kept over the new dress. Earlier today: Outfits trimmed to 2 shirts (men) + 2 dresses (women), white-shirt glitch fixed; Auto passport look made natural (no more "torch on the face"); deed writer bug sweep (Banglish spaces, digits, grammar, a crash in the vehicle deed). Before: **2 Dec 2026 (2)** — Auto colour no longer turns faces yellow; outfit join rebuilt (real head + neck kept, AI clothes laid on top). Earlier today: Outfit change in Auto passport (AI clothes via Cloudflare FLUX.2 klein, the real face and hair kept). Before: **30 Nov 2026** — new Admission group: Admission photo & signature (300 × 300 / 300 × 80 JPG under a KB limit, background removal). Before: **27 Nov 2026 (2)** — NID box: empty boxes after the AI reading are filled from the offline double-check. Earlier today: deed writer: one-page হাওলাদনামা, জামিনদার সম্পর্ক (স্ত্রী / ছেলে), জন্ম নিবন্ধন নং. Before: **24 Nov 2026 (3)** — Joint photo rebuilt simple (2 sizes, blend slider, no effects, no overlap). Earlier today: Best NID reader (Cloudflare Workers AI, free) + offline double-check. Earlier: NID reader: scan / PDF pages split by white space; label-line junk and খান fixed. 23 Nov: NID reader tested on the owner's real cards; scans / PDF pages with both sides; Tools trimmed (PDF, Bangla typing, calculators, image resize, page arranger, job photo and shop accounts removed); address back to 5 boxes; NID address checked against Bangladesh's places list; order presets in Passport photo sheet.
+Last updated: **4 Dec 2026 (2)** — Document scanner matched to the owner's CamScanner result: phone watermark ("HONOR 400") removed, faint print made dark, crisper text. Earlier today: new tool **Document scanner** (like CamScanner: page found + flattened, shadows → white paper, sharp text; PDF / print / JPG). Before: **3 Dec 2026 (2)** — Outfit: no colour step on the throat (smooth skin-colour correction), women's dresses rebuilt (green kameez + orna, navy kameez, close necklines, nothing added), long hair / scarf kept over the new dress. Earlier today: Outfits trimmed to 2 shirts (men) + 2 dresses (women), white-shirt glitch fixed; Auto passport look made natural (no more "torch on the face"); deed writer bug sweep (Banglish spaces, digits, grammar, a crash in the vehicle deed). Before: **2 Dec 2026 (2)** — Auto colour no longer turns faces yellow; outfit join rebuilt (real head + neck kept, AI clothes laid on top). Earlier today: Outfit change in Auto passport (AI clothes via Cloudflare FLUX.2 klein, the real face and hair kept). Before: **30 Nov 2026** — new Admission group: Admission photo & signature (300 × 300 / 300 × 80 JPG under a KB limit, background removal). Before: **27 Nov 2026 (2)** — NID box: empty boxes after the AI reading are filled from the offline double-check. Earlier today: deed writer: one-page হাওলাদনামা, জামিনদার সম্পর্ক (স্ত্রী / ছেলে), জন্ম নিবন্ধন নং. Before: **24 Nov 2026 (3)** — Joint photo rebuilt simple (2 sizes, blend slider, no effects, no overlap). Earlier today: Best NID reader (Cloudflare Workers AI, free) + offline double-check. Earlier: NID reader: scan / PDF pages split by white space; label-line junk and খান fixed. 23 Nov: NID reader tested on the owner's real cards; scans / PDF pages with both sides; Tools trimmed (PDF, Bangla typing, calculators, image resize, page arranger, job photo and shop accounts removed); address back to 5 boxes; NID address checked against Bangladesh's places list; order presets in Passport photo sheet.
 
 ---
 
@@ -512,6 +512,38 @@ npm run format                    # Prettier (printWidth 130)
   `outfit:choice`, `outfit:quality`. Tested end to end with a stand-in model (moves / resizes the person, drifts colour,
   repaints clothes) — line-up, join, tries, back to own, errors (daily limit 429, 9B missing → 4B, old Worker → "paste the
   new Worker code"); **not yet tested on the real FLUX.2 klein** — owner checks realism on real customer photos.
+- **Document scanner (4 Dec)** — `components/tools/doc-scan.jsx`, slug `doc-scan`, group `documents`, icon `ScanLine`.
+  Engine `src/lib/photo/scan.js` (pure arrays, Node-testable):
+  - `findPage(px, W, H)` → `{ corners, found }`: ≤ 640 px copy → paper colour = brightest half of the middle 40 % →
+    paper-like = light (≥ 50 % of the paper) + same tint (normalised RGB distance < 3 × the paper's own 90th-percentile
+    spread, 0.03–0.07; darker pixels get up to +150 % because shadows shift the tint) → closed (r ≈ 1.2 %) → connected area
+    holding the middle → hull → biggest 4-point quad → `fitSides`: per side, lines with each end shifted ±12 % are scored
+    on the middle 70 % (paper mask inside − outside + brightness step; samples beyond the photo's edge don't count, so the
+    photo border is never taken for the page edge; no clear edge → first guess kept) → corners pulled 1.2 % inwards (no
+    table line on the border). Tested on the owner's 3 stamp-paper photos (white glass, a second sheet, colourful cards,
+    shadow at the bottom, folded corner): all found.
+  - `pagePaper(corners, choice, W, H)`: `trueShape` = real width ÷ height from the 4 corners and the photo centre (Zhang
+    & He 2007 focal-length method; falls back to side lengths) → snapped to A4 / Legal (stamp paper) / Letter within 7 %,
+    else its own shape; choice a4 / legal / letter forces it. `SCAN_PX_PER_MM` = 200 DPI.
+  - `warpPage(px, W, H, corners, w, h)`: homography + bicubic (Catmull-Rom).
+  - `cleanPage(px, w, h, mode, { strength })` modes magic (default) / clean ("Soft colour") / grey / bw / original:
+    `paperLight` = per cell (page / 48) the mean colour of the 15–40 % lightest pixels (not the lightest: the phone's
+    white watermark would make the paper around it grey); cells < 74 % of the 75th percentile of their 9 × 9 neighbours
+    (pictures, dark bands) are refilled from neighbours; smoothed, bilinear → every pixel ÷ paper (shadows, folds, pink /
+    grey tint gone). **4 Dec (2), compared with the owner's CamScanner PDF of the same photo:** phone watermark = pixels
+    > 1.22 × paper (paper between letters ≤ 1.1, "HONOR 400" ≈ 1.4) in dense strokes (box density > 0.3) + a halo of 2 × r
+    → set to paper white (shadow outline too); local contrast: a pixel darker than its ≈ 4 px surroundings (two box
+    blurs, r = long side / 700) by d > 0.015 is darkened by (1.5–3) × d — washed-out letters (0.6–0.85) come out dark,
+    soft show-through / folds / shadows don't; tone = S-curve between lo = max(black, 0.3 + 0.25 × strength) and hi = 0.9
+    − 0.04 × strength (k 5–10, centre 0.55); "Soft colour" keeps the plain levels (no local contrast, gamma 1.2); colour ×
+    1.25–1.6 (magic) around the toned brightness; bw = soft threshold; then unsharp mask. ≈ 1 s a page. `turnPixels`.
+  UI: drop / paste many photos (≤ 3600 px used) → pages strip (thumbnails, numbers) → selected page big with Corners
+  (editor: 4 corner dots + 4 side dots that move a whole side, 3× magnifier while dragging, Find again, Whole photo),
+  turn left / right, move earlier / later, remove, "Look of this page" (own mode), hold to see the photo. Right card:
+  look (5 modes), Text darkness 0–100, Paper (Auto / A4 / Legal / Letter), file name, Download PDF (pdf-lib, every page
+  its own paper size, JPEG q0.9), Print (hidden frame, Chrome named `@page` per page size, Ctrl+P), Save as JPG (ZIP when
+  several). Settings `doc-scan:settings`. Pages are worked one at a time in the main thread (≈ 1–1.5 s a page; flatten
+  cached per corners + paper, so a look change only re-cleans).
 - **Order presets** (`src/lib/photo/orders.js`, 23 Nov): `orderPresets` (4 passport, 5 passport, 4 passport + 2 stamp,
   3 + 4, 4 + 4, 8, 25, 8 stamp, e-passport, square visa), `sameOrder`, `validOrder` — used by Auto passport and Passport
   photo sheet. Photo sheet: tool-wide order (`photo-sheet:order` in localStorage) applied to every photo; each person
@@ -564,7 +596,7 @@ src/
     (app)/page.jsx                 tool hub (search)
     (app)/settings/page.jsx        Shop details · Team · My password (operators see My password only)
     (app)/tools/<slug>/page.jsx    one per tool: auto-passport, photo-sheet, remove-bg, joint-photo, id-card-print,
-                                   admission-photo, deed-writer, cv-maker
+                                   admission-photo, doc-scan, deed-writer, cv-maker
   components/
     ui/        button, form ("use client"), misc, interactive ("use client"), file-drop ("use client"), sortable.js
     shell/     app-shell (sidebar + mobile menu), tool-hub, tool-icon, login-form
@@ -575,7 +607,7 @@ src/
     cv/        cv-pages (CvPages: measure → 2-page layout → preview + print copy)
     tools/     one client component per tool (same names as the slugs)
   lib/         tools.js (registry: groups + tools), utils.js, number-words.js, zip.js, use-stored.js,
-               photo/ (sizes, orders, image, sheet, export, signature, card, enhance, adjust, ai/ (faces, matte, portrait, tone, retouch, look, outfit)),
+               photo/ (sizes, orders, image, sheet, export, signature, card, enhance, adjust, scan, ai/ (faces, matte, portrait, tone, retouch, look, outfit)),
                bangla/ (avro), deeds/ (format, templates, nid, nid-mode, nid-parse, nid-address, bd-places), cv/ (model, html, docx)
   db/          schema.js, index.js, url.js, add-user.js (`npm run user:add`)
   server/      auth.js, session.js (getCurrentUser, requireUser, requireOwner, getOwner, safeNext), errors.js,
@@ -636,6 +668,8 @@ Schema change → edit `schema.js`, tell the owner to run `npm run db:push`, upd
 
 | Date | Change | Next |
 | --- | --- | --- |
+| 2026-12-04 | **Document scanner closer to CamScanner** (checked against the owner's CamScanner PDF of the same stamp-paper photo). The phone's own text on the photo ("HONOR 400", dates, "Shot on…") is removed; faint, washed-out print (e.g. ঢাকা on old stamp paper) now comes out dark and readable; text crisper and bolder; the page is cut a little tighter so no table line shows on the edge. Only `scan.js` changed. No new packages, no DB change. | — |
+| 2026-12-04 | **Document scanner** (ডকুমেন্ট স্ক্যান, in Deeds & documents) — like CamScanner. Drop phone photos of papers (many at once, in order): the page is found by itself (even next to white glass, another sheet or colourful cards, with a shadow or folded corner), straightened, and cleaned — shadows and the paper's grey / pink tint become clean white, text dark and sharp, logos / stamps / signatures keep their colour. Looks: Magic colour, Soft colour, Grey, Black & white, Original; Text darkness slider; per page: fix corners (with a magnifier), turn, reorder, remove, own look. Paper Auto (finds A4 / Legal stamp paper / Letter) or chosen. **Download PDF** (each page at its real paper size), **Print** at real size, **Save as JPG** (ZIP for several). Everything on this computer, nothing uploaded. No new packages (pdf-lib already there), no DB change. | Owner tries on real customer papers |
 | 2026-12-03 | **Outfit: throat colour + women's dresses.** The AI's neck / chest is now colour-corrected to the customer's real skin, measured where both pictures show skin and blended smoothly — no colour step on the throat, also when the new neckline shows more skin. Women's dresses redone: **dark green kameez + orna over both shoulders** and **plain navy kameez**, both with a neat round neckline close to the neck; the AI is told to add nothing (no jewellery, scarf, pins, logos) and keep the hair as it is. Long hair (or a scarf) hanging over the shoulders is kept from the real photo on top of the new dress instead of being cut at the chin. Only `outfit.js` changed. No new packages, no DB change. | Owner tries on real customer photos (screenshot if anything still looks off) |
 | 2026-12-03 | **Outfits trimmed + natural look + deed fixes.** Outfit list is now only: men — white shirt, light blue shirt; women — salwar kameez + orna, plain kameez (ties / suits / saree removed, they glitched). White shirt fixed: the AI background is now medium grey (light grey made the white collar melt into it) and skin-colour matching is only done around the neck (it was tinting the white shirt). Auto passport: less brightening and much softer glow / smoothing on all 3 presets, so faces keep their shading and skin texture (no "torch on the face" look). Deed writer: spaces left by Banglish typing no longer show before commas / quotes; numbers typed in text boxes print in Bangla; "…মিয়ার নিকট", "…আক্তারকে দিবে", "অটো রিকশার মূল্য"; missing "।" in the 1-page vehicle deed; typing in the vehicle deed's "অন্যান্য বিবরণ" box no longer breaks the page; an emptied condition is no longer printed as a bare number; Bangla digits in number boxes (ভাড়ার তারিখ, মাস) now work. All pages opened, no errors; build green. No new packages, no DB change. | Owner tries women's outfits on the real AI; screenshot if the white shirt still glitches |
 | 2026-12-02 | **Auto passport no longer yellow + natural outfit join.** Auto colour was pushing every face towards orange-yellow (its "natural skin" target was too yellow and brightening made colours stronger); now skin comes out clean and neutral at the same brightness — darker skin keeps its depth, pale faces unchanged. Outfit: the first real result had a straight cut through the beard, no neck and a flat cheek edge; now the real head, beard and neck are kept and only the AI's clothes are laid on top, following the collar shape (like doing it by hand in Photoshop). No new packages, no DB change. | Owner checks real photos |

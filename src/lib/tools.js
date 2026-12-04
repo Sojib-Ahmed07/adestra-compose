@@ -34,7 +34,8 @@ export const tools = [
     group: "photo",
     name: "Joint photo",
     bangla: "যৌথ ছবি",
-    description: "Two (up to 4) people side by side in one photo — original 2.5 × 1.9 in or passport size, with a blend in the middle.",
+    description:
+      "Two (up to 4) people side by side in one photo — original 2.5 × 1.9 in or passport size, with a blend in the middle.",
     icon: "Users",
     keywords: "joint couple two people marriage bank যৌথ",
   },
@@ -75,6 +76,17 @@ export const tools = [
       "Fill in the form — a neat 2-page CV with photo, every row lined up. Print in colour, save as PDF or Word, keep it for next time.",
     icon: "FileUser",
     keywords: "cv resume biodata job application word docx print bio data সিভি রিজিউম বায়োডাটা জীবনবৃত্তান্ত",
+  },
+  {
+    slug: "doc-scan",
+    group: "documents",
+    name: "Document scanner",
+    bangla: "ডকুমেন্ট স্ক্যান",
+    description:
+      "Phone photos of papers → clean scans like CamScanner: page found and straightened, shadows gone, white paper, sharp text. PDF, print or JPG.",
+    icon: "ScanLine",
+    keywords:
+      "scan scanner camscanner document paper photo to pdf deed stamp copy straighten crop clean white print ডকুমেন্ট স্ক্যান স্ক্যানার কাগজ পিডিএফ",
   },
   {
     slug: "deed-writer",
