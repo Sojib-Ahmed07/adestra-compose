@@ -140,6 +140,90 @@ export function findPage(px, W, H) {
     const L = new Float32Array(n);
     for (let i = 0; i < n; i++) L[i] = 0.299 * R[i] + 0.587 * G[i] + 0.114 * B[i];
 
+    // Two ways to find the page, then the best-scoring shape wins (scoreQuad: are all 4 sides real edges, is the inside
+    // paper-like, how big):
+    //  1. the paper-coloured area around the middle of the photo (paperQuad — tested on the owner's stamp-paper photos);
+    //  2. long straight edges in the photo (edgeQuads), paired into 4-sided shapes — finds a page that is small, off the
+    //     middle, on a busy cloth or cardboard, next to other white things, or inside a screenshot.
+    // No page edge found: a scan, a PDF page or a screenshot of one (paper all along the picture's border) is the page
+    // itself; anything else gets the whole photo for the corners to be dragged.
+    const noEdges = () => {
+        const Ls = Array.from(L).sort((a, b) => a - b);
+        const top = Ls[Math.floor(Ls.length * 0.97)];
+        const bw = Math.max(2, Math.round(Math.min(w, h) * 0.02));
+        let on = 0,
+            cnt = 0;
+        for (let y = 0; y < h; y++)
+            for (let x = 0; x < w; x++) {
+                if (x >= bw && y >= bw && x < w - bw && y < h - bw) continue;
+                const i = y * w + x;
+                cnt++;
+                const mx = Math.max(R[i], G[i], B[i]);
+                if (L[i] >= top * 0.85 && (mx - Math.min(R[i], G[i], B[i])) / Math.max(1, mx) < 0.15) on++;
+            }
+        if (top > 150 && on >= cnt * 0.9)
+            return {
+                corners: [
+                    { x: 0, y: 0 },
+                    { x: W, y: 0 },
+                    { x: W, y: H },
+                    { x: 0, y: H },
+                ],
+                found: true,
+            };
+        return { corners: whole, found: false };
+    };
+    const cands = [];
+    const viaPaper = paperQuad(R, G, B, L, w, h);
+    if (viaPaper) cands.push({ quad: viaPaper.quad, framed: viaPaper.framed, from: "paper" });
+    for (const q of edgeQuads(R, G, B, w, h)) cands.push({ quad: q, framed: false, from: "lines" });
+    if (!cands.length) return noEdges();
+    const sc = quadScorer(R, G, B, L, w, h);
+    let best = null;
+    for (const c of cands) {
+        c.score = sc.score(c.quad);
+        if (!best || c.score > best.score) best = c;
+    }
+    // the paper area keeps its exact sides unless a shape from the lines is clearly better (≥ 25 % higher): a printed
+    // pattern band (the key-pattern frame of an admit card) is busy all through, so lines inside it also look like edges
+    const paperC = cands.find((c) => c.from === "paper");
+    if (paperC && paperC !== best && paperC.score >= best.score * 0.8) best = paperC;
+    let keptPaper = false;
+    // a shape from the lines lying inside a paper area that is all paper is something printed on the page (the border of
+    // a stamp paper's design, a printed box), not the page: the paper area stays
+    if (paperC && best !== paperC && sc.paperShare(paperC.quad) >= 0.9 && sc.strongSides(paperC.quad) >= 2) {
+        const cx = paperC.quad.reduce((a, p) => a + p.x, 0) / 4;
+        const cy = paperC.quad.reduce((a, p) => a + p.y, 0) / 4;
+        const grown = paperC.quad.map((p) => ({ x: cx + (p.x - cx) * 1.08, y: cy + (p.y - cy) * 1.08 }));
+        if (best.quad.every((p) => insideQuad(grown, p))) ((best = paperC), (keptPaper = true));
+    }
+    if (best.score < 0.45 && !keptPaper) {
+        // (the paper area as before this check existed, when it is at least plausible)
+        if (paperC && paperC.score >= 0.25) best = paperC;
+        else return noEdges();
+    }
+    let quad = best.quad;
+    if (best.from === "lines") quad = sc.refine(quad);
+
+    // a hair inside the edge: no line of table along the scan's border (1.2 % for the paper area, 0.6 % for a fitted
+    // edge, 0.3 % for a framed page, which has paper there)
+    const qx = quad.reduce((a, p) => a + p.x, 0) / 4;
+    const qy = quad.reduce((a, p) => a + p.y, 0) / 4;
+    const pull = best.framed ? 0.003 : best.from === "lines" ? 0.006 : 0.012;
+    quad = quad.map((p) => ({ x: p.x + (qx - p.x) * pull, y: p.y + (qy - p.y) * pull }));
+    const corners = orderQuad(quad.map((p) => ({ x: clamp(p.x * s, 0, W), y: clamp(p.y * s, 0, H) })));
+    const qa = polyArea(corners);
+    const found =
+        qa > W * H * 0.03 && convex(corners) && corners.every((p, k) => angleAt(corners, k) > 40 && angleAt(corners, k) < 140);
+    return { corners: found ? corners : whole, found };
+}
+
+/**
+ * The page as the light paper-coloured area around the middle of the photo (see findPage). Works on the small copy.
+ * @returns {{ quad: Pt[], framed: boolean } | null}
+ */
+function paperQuad(R, G, B, L, w, h) {
+    const n = w * h;
     // paper colour: the brightest half of the middle 40 % of the photo
     const mid = [];
     for (let y = Math.round(h * 0.3); y < h * 0.7; y++) for (let x = Math.round(w * 0.3); x < w * 0.7; x++) mid.push(y * w + x);
@@ -159,7 +243,7 @@ export function findPage(px, W, H) {
     mr /= ref.length;
     mg /= ref.length;
     mb /= ref.length;
-    if (mL < 70) return { corners: whole, found: false };
+    if (mL < 70) return null;
 
     // how much the paper's own tint varies (light falloff, shadows) → the tint limit (0.03–0.07): a white table, glass
     // or a second sheet of another white is usually 0.06+ away from this paper
@@ -182,11 +266,10 @@ export function findPage(px, W, H) {
     const closed = erode(dilate(paper, w, h, r), w, h, r);
     // the connected area holding the middle
     const comp = componentAt(closed, w, h);
-    if (!comp) return { corners: whole, found: false };
+    if (!comp) return null;
     let area = 0;
     for (let i = 0; i < n; i++) area += comp[i];
-    if (area < n * 0.12) return { corners: whole, found: false };
-
+    if (area < n * 0.12) return null;
     // outline points → hull → biggest 4-sided shape
     const edge = [];
     for (let y = 0; y < h; y++)
@@ -197,20 +280,399 @@ export function findPage(px, W, H) {
                 edge.push({ x: x + 0.5, y: y + 0.5 });
         }
     const hull = convexHull(edge);
-    if (hull.length < 4) return { corners: whole, found: false };
+    if (hull.length < 4) return null;
     let quad = biggestQuad(simplify(hull, 48));
-    if (!quad) return { corners: whole, found: false };
+    if (!quad) return null;
     quad = fitSides(quad, closed, L, mL, w, h) ?? quad;
+    // a printed frame round the page: the sides move out to its outer edge
+    const framed = frameSides(quad, closed, w, h);
+    if (framed) quad = framed;
 
-    // a hair inside the edge (1.2 %): no line of table along the scan's border
-    const qx = quad.reduce((a, p) => a + p.x, 0) / 4;
-    const qy = quad.reduce((a, p) => a + p.y, 0) / 4;
-    quad = quad.map((p) => ({ x: p.x + (qx - p.x) * 0.012, y: p.y + (qy - p.y) * 0.012 }));
-    const corners = orderQuad(quad.map((p) => ({ x: clamp(p.x * s, 0, W), y: clamp(p.y * s, 0, H) })));
-    const qa = polyArea(corners);
-    const found =
-        qa > W * H * 0.12 && convex(corners) && corners.every((p, k) => angleAt(corners, k) > 50 && angleAt(corners, k) < 130);
-    return { corners: found ? corners : whole, found };
+    return { quad, framed: !!framed };
+}
+
+/**
+ * Page shapes from long straight edges (small copy): colour edges (Sobel on R, G, B after a light blur, the strongest
+ * channel) → Hough lines (1°, 1 px; each edge pixel votes only near its own direction, weighed against how busy its
+ * neighbourhood is) → the 10 strongest lines that run
+ * across (± 45° of level) and the 10 that run up and down, plus the photo's own borders (a page running out of the photo)
+ * → every pair across × pair up-down that makes a believable 4-sided shape (convex, ≥ 3 % of the photo, corners at most
+ * 5 % outside the photo).
+ * @returns {Pt[][]}
+ */
+function edgeQuads(R, G, B, w, h) {
+    const n = w * h;
+    const blur3 = (a) => {
+        const o = new Float32Array(n);
+        for (let y = 0; y < h; y++)
+            for (let x = 0; x < w; x++) {
+                let v = 0,
+                    k = 0;
+                for (let dy = -1; dy <= 1; dy++)
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const xx = x + dx;
+                        const yy = y + dy;
+                        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                        v += a[yy * w + xx];
+                        k++;
+                    }
+                o[y * w + x] = v / k;
+            }
+        return o;
+    };
+    const ch = [blur3(R), blur3(G), blur3(B)];
+    const mag = new Float32Array(n);
+    const ang = new Float32Array(n);
+    for (let y = 1; y < h - 1; y++)
+        for (let x = 1; x < w - 1; x++) {
+            const i = y * w + x;
+            let best = 0,
+                bx = 0,
+                by = 0;
+            for (const c of ch) {
+                const gx = c[i - w + 1] + 2 * c[i + 1] + c[i + w + 1] - c[i - w - 1] - 2 * c[i - 1] - c[i + w - 1];
+                const gy = c[i + w - 1] + 2 * c[i + w] + c[i + w + 1] - c[i - w - 1] - 2 * c[i - w] - c[i - w + 1];
+                const m = gx * gx + gy * gy;
+                if (m > best) ((best = m), (bx = gx), (by = gy));
+            }
+            mag[i] = Math.sqrt(best) / (4 * 255);
+            ang[i] = Math.atan2(by, bx);
+        }
+    // faint page edges count too (white paper on a white table ≈ 0.04): the threshold follows the photo's noise
+    const sorted = Array.from(mag).sort((a, b) => a - b);
+    const T = Math.max(0.015, 3 * sorted[n >> 1]);
+    // an edge pixel's vote is weighed against how busy its neighbourhood is: a long lone edge (the page against the
+    // table) beats the many short edges of a line of text, a patterned cloth or wood grain
+    const busy = new Float32Array(n);
+    {
+        const tmp = new Float32Array(n);
+        const R3 = 3;
+        for (let y = 0; y < h; y++) {
+            let a = 0;
+            for (let x = -R3; x < w; x++) {
+                if (x + R3 < w) a += mag[y * w + x + R3];
+                if (x - R3 - 1 >= 0) a -= mag[y * w + x - R3 - 1];
+                if (x >= 0) tmp[y * w + x] = a;
+            }
+        }
+        for (let x = 0; x < w; x++) {
+            let a = 0;
+            for (let y = -R3; y < h; y++) {
+                if (y + R3 < h) a += tmp[(y + R3) * w + x];
+                if (y - R3 - 1 >= 0) a -= tmp[(y - R3 - 1) * w + x];
+                if (y >= 0) busy[y * w + x] = a / 49;
+            }
+        }
+    }
+    const diag = Math.ceil(Math.hypot(w, h));
+    const NT = 180;
+    const NR = 2 * diag + 1;
+    const acc = new Float32Array(NT * NR);
+    const cs = new Float32Array(NT);
+    const sn = new Float32Array(NT);
+    for (let t = 0; t < NT; t++) ((cs[t] = Math.cos((t * Math.PI) / NT)), (sn[t] = Math.sin((t * Math.PI) / NT)));
+    for (let y = 1; y < h - 1; y++)
+        for (let x = 1; x < w - 1; x++) {
+            const i = y * w + x;
+            const m = mag[i];
+            if (m < T) continue;
+            // the line's normal is the gradient direction (mod 180°)
+            const vote = Math.min(3, m / (busy[i] + 0.01));
+            let t0 = Math.round((ang[i] * NT) / Math.PI);
+            t0 = ((t0 % NT) + NT) % NT;
+            for (let dt = -12; dt <= 12; dt++) {
+                let t = t0 + dt;
+                if (t < 0) t += NT;
+                else if (t >= NT) t -= NT;
+                const r = Math.round(x * cs[t] + y * sn[t]) + diag;
+                acc[t * NR + r] += vote;
+            }
+        }
+    // strongest lines, each with its neighbours (± 4°, ± 5 px) suppressed
+    const peaks = [];
+    const taken = new Uint8Array(NT * NR);
+    const order = [];
+    let top = 0;
+    for (let i = 0; i < acc.length; i++) if (acc[i] > top) top = acc[i];
+    for (let i = 0; i < acc.length; i++) if (acc[i] > top * 0.04) order.push(i);
+    order.sort((a, b) => acc[b] - acc[a]);
+    for (const i of order) {
+        if (peaks.length >= 40) break;
+        if (taken[i]) continue;
+        const t = (i / NR) | 0;
+        const r = (i % NR) - diag;
+        peaks.push({ t, r, v: acc[i] });
+        for (let dt = -4; dt <= 4; dt++) {
+            let tt = t + dt;
+            let rr = r;
+            if (tt < 0) ((tt += NT), (rr = -rr));
+            else if (tt >= NT) ((tt -= NT), (rr = -rr));
+            for (let dr = -5; dr <= 5; dr++) {
+                const q = rr + dr + diag;
+                if (q >= 0 && q < NR) taken[tt * NR + q] = 1;
+            }
+        }
+    }
+    const lineOf = (t, r) => {
+        const th = (t * Math.PI) / NT;
+        const nx = Math.cos(th);
+        const ny = Math.sin(th);
+        // a point on the line and its direction
+        return { x: nx * r, y: ny * r, dx: -ny, dy: nx, t };
+    };
+    const across = [];
+    const updown = [];
+    for (const p of peaks) {
+        const L = lineOf(p.t, p.r);
+        if (Math.abs(p.t - 90) < 45) {
+            if (across.length < 10) across.push(L);
+        } else if (updown.length < 10) updown.push(L);
+    }
+    // the photo's borders
+    across.push(lineOf(90, 0), lineOf(90, h - 1));
+    updown.push(lineOf(0, 0), lineOf(0, w - 1));
+    // where a line crosses the middle of the photo, along its normal direction (for spacing pairs)
+    const posAcross = (l) => {
+        const p = crossLines(l, { x: w / 2, y: 0, dx: 0, dy: 1 });
+        return p ? p.y : NaN;
+    };
+    const posUpdown = (l) => {
+        const p = crossLines(l, { x: 0, y: h / 2, dx: 1, dy: 0 });
+        return p ? p.x : NaN;
+    };
+    const pairs = (list, pos, size) => {
+        const out = [];
+        for (let a = 0; a < list.length; a++)
+            for (let b = a + 1; b < list.length; b++) {
+                const pa = pos(list[a]);
+                const pb = pos(list[b]);
+                if (!Number.isFinite(pa) || !Number.isFinite(pb) || Math.abs(pa - pb) < size * 0.1) continue;
+                let dt = Math.abs(list[a].t - list[b].t);
+                dt = Math.min(dt, 180 - dt);
+                if (dt > 30) continue;
+                out.push(pa < pb ? [list[a], list[b]] : [list[b], list[a]]);
+            }
+        return out;
+    };
+    const hp = pairs(across, posAcross, h);
+    const vp = pairs(updown, posUpdown, w);
+    const quads = [];
+    const mx = w * 0.05;
+    const my = h * 0.05;
+    for (const [top, bottom] of hp)
+        for (const [left, right] of vp) {
+            const q = [crossLines(top, left), crossLines(top, right), crossLines(bottom, right), crossLines(bottom, left)];
+            if (q.some((p) => !p || p.x < -mx || p.y < -my || p.x > w + mx || p.y > h + my)) continue;
+            if (!convex(q) || polyArea(q) < w * h * 0.03) continue;
+            quads.push(q.map((p) => ({ x: clamp(p.x, 0, w), y: clamp(p.y, 0, h) })));
+        }
+    return quads;
+}
+
+/**
+ * Scores a 4-sided page shape on the small copy (0…1):
+ *  - every side: along its middle 80 %, the colour just inside (3–5 px) against just outside — a page edge has paper on
+ *    one side and table on the other; a printed line or table border has the same paper on both sides and scores ~0.
+ *    Share of points with a clear step (0.025–0.06, by the photo's noise) + a little for its strength; a side lying on (or past) the photo's border
+ *    is unknown (0.3). Sides = 0.6 × mean + 0.4 × weakest.
+ *  - inside: share of paper-like points (light, not strongly coloured) → × (0.2 + 0.8 × share) — a cardboard sheet or a
+ *    photo of a cloth with straight edges is not taken for the page.
+ *  - size: × area^0.2 (the bigger of two good shapes — the outer edge of a card rather than its printed frame).
+ *  - shape: corners 55–125° are fine, less believable to 35 / 145°.
+ * `refine(q)` moves each end of each side up to ±6 px (of the small copy) to the sharpest step.
+ */
+function quadScorer(R, G, B, L, w, h) {
+    const Ls = Array.from(L).sort((a, b) => a - b);
+    const Lref = Math.max(60, Ls[Math.floor(Ls.length * 0.97)]);
+    // the light's colour from the brightest 5 % (usually the paper): a page under bluish or warm light still counts as
+    // paper, a brown cardboard or a coloured cloth does not
+    const L95 = Ls[Math.floor(Ls.length * 0.95)];
+    let wr = 0,
+        wg = 0,
+        wb = 0,
+        wk = 0;
+    for (let i = 0; i < L.length; i++)
+        if (L[i] >= L95) ((wr += R[i]), (wg += G[i]), (wb += B[i]), wk++);
+    const wl = (0.299 * wr + 0.587 * wg + 0.114 * wb) / Math.max(1, wk);
+    const gR = clamp(wl / Math.max(1, wr / Math.max(1, wk)), 0.6, 1.6);
+    const gG = clamp(wl / Math.max(1, wg / Math.max(1, wk)), 0.6, 1.6);
+    const gB = clamp(wl / Math.max(1, wb / Math.max(1, wk)), 0.6, 1.6);
+    const at = (x, y) => {
+        const xi = Math.round(x);
+        const yi = Math.round(y);
+        if (xi < 0 || yi < 0 || xi >= w || yi >= h) return -1;
+        return yi * w + xi;
+    };
+    // colour step across the edge; < 0 = off the photo; the inside must look like paper (light), so the far edge of the
+    // shadow under a lifted page, or of a dark mount, is not taken for the page's own edge
+    // a clear step: 0.06, or less on a clean photo (white paper on a white table differs by ≈ 0.04), never below 3 × the
+    // photo's own noise (median difference of neighbouring pixels)
+    const nd = [];
+    for (let i = 0; i + 1 < L.length; i += 7) nd.push(Math.abs(L[i + 1] - L[i]) / 255);
+    nd.sort((a, b) => a - b);
+    const hitAt = clamp(4 * nd[nd.length >> 1], 0.025, 0.06);
+    const diffAt = (x, y, nx, ny, a, b) => {
+        let ri = 0,
+            gi = 0,
+            bi = 0,
+            ro = 0,
+            go = 0,
+            bo = 0;
+        for (const d of [a, b]) {
+            const i = at(x - nx * d, y - ny * d);
+            const o = at(x + nx * d, y + ny * d);
+            if (i < 0 || o < 0) return -1;
+            ri += R[i];
+            gi += G[i];
+            bi += B[i];
+            ro += R[o];
+            go += G[o];
+            bo += B[o];
+        }
+        const d = Math.sqrt(((ri - ro) ** 2 + (gi - go) ** 2 + (bi - bo) ** 2) / 3) / 2 / 255;
+        const li = (0.299 * ri + 0.587 * gi + 0.114 * bi) / 2;
+        const lo = (0.299 * ro + 0.587 * go + 0.114 * bo) / 2;
+        // the outside much brighter than the inside is no page edge (a white border round a photo in a screenshot, the
+        // white margin of an app); an inside that is not paper-like counts a quarter
+        if (lo - li > Lref * 0.25) return 0;
+        // further out the same paper again: a printed rule or the border of a printed table, not the page's edge
+        // (deep inside against far outside, both clear of a rule)
+        const f1 = at(x + nx * 9, y + ny * 9);
+        const f2 = at(x + nx * 12, y + ny * 12);
+        const e1 = at(x - nx * 9, y - ny * 9);
+        const e2 = at(x - nx * 12, y - ny * 12);
+        if (f1 >= 0 && f2 >= 0 && e1 >= 0 && e2 >= 0) {
+            const fd =
+                Math.sqrt(
+                    ((R[e1] + R[e2] - R[f1] - R[f2]) ** 2 + (G[e1] + G[e2] - G[f1] - G[f2]) ** 2 + (B[e1] + B[e2] - B[f1] - B[f2]) ** 2) /
+                    3,
+                ) /
+                2 /
+                255;
+            if (fd < hitAt * 0.8) return 0;
+        }
+        const mxc = Math.max(ri * gR, gi * gG, bi * gB);
+        const mnc = Math.min(ri * gR, gi * gG, bi * gB);
+        return li >= Lref * 0.5 && (mxc - mnc) / Math.max(1, mxc) < 0.4 ? d : d * 0.25;
+    };
+    const sideInfo = (a, b, cx, cy, d1 = 3, d2 = 5) => {
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const ux = (b.x - a.x) / len;
+        const uy = (b.y - a.y) / len;
+        let nx = uy,
+            ny = -ux;
+        if (((a.x + b.x) / 2 - cx) * nx + ((a.y + b.y) / 2 - cy) * ny < 0) ((nx = -nx), (ny = -ny));
+        const m = clamp(Math.round(len / 3), 12, 80);
+        let valid = 0,
+            hits = 0,
+            sum = 0,
+            raw = 0;
+        for (let k = 0; k < m; k++) {
+            const t = 0.1 + (0.8 * k) / (m - 1);
+            const d = diffAt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, nx, ny, d1, d2);
+            if (d < 0) continue;
+            valid++;
+            if (d > hitAt) hits++;
+            sum += Math.min(d, 0.25);
+            raw += d;
+        }
+        return { valid, m, hits, sum, raw, nx, ny };
+    };
+    let lastSides = [];
+    const score = (q) => {
+        const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+        const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+        const sides = [];
+        const isBorder = [];
+        let border = 0;
+        for (let k = 0; k < 4; k++) {
+            const si = sideInfo(q[k], q[(k + 1) % 4], cx, cy);
+            isBorder.push(si.valid < si.m * 0.4);
+            if (si.valid < si.m * 0.4) (sides.push(0.3), border++);
+            else sides.push(0.75 * (si.hits / si.valid) + 0.25 * (si.sum / si.valid / 0.25));
+        }
+        lastSides = sides.map((v, k) => (isBorder[k] ? -1 : v));
+        let sideScore = 0.6 * (sides.reduce((a, b) => a + b, 0) / 4) + 0.4 * Math.min(...sides);
+        // only one real edge (3 sides on the photo's border): too little to call it a page — a printed rule in a scan
+        if (border >= 3) sideScore *= 0.5;
+        // a real side that is mostly no edge at all (text crossing a line here and there): not a page
+        const weakest = Math.min(...sides.filter((v, k) => !isBorder[k]), 1);
+        if (weakest < 0.5) sideScore *= 0.5;
+        const doc = 0.2 + 0.8 * paperShare(q);
+        const area = polyArea(q) / (w * h);
+        let shape = 1;
+        for (let k = 0; k < 4; k++) {
+            const A = angleAt(q, k);
+            const off = Math.max(0, Math.abs(A - 90) - 35);
+            shape *= clamp(1 - off / 20, 0, 1);
+        }
+        return sideScore * doc * Math.pow(clamp(area, 0, 1), 0.2) * shape;
+    };
+    // share of paper-like points inside: a 15 × 15 grid between the corners
+    const paperShare = (q) => {
+        let paperish = 0,
+            cnt = 0;
+        for (let i = 1; i <= 15; i++)
+            for (let j = 1; j <= 15; j++) {
+                const u = i / 16;
+                const v = j / 16;
+                const x = (1 - v) * ((1 - u) * q[0].x + u * q[1].x) + v * ((1 - u) * q[3].x + u * q[2].x);
+                const y = (1 - v) * ((1 - u) * q[0].y + u * q[1].y) + v * ((1 - u) * q[3].y + u * q[2].y);
+                const p = at(x, y);
+                if (p < 0) continue;
+                cnt++;
+                const mxc = Math.max(R[p] * gR, G[p] * gG, B[p] * gB);
+                const mnc = Math.min(R[p] * gR, G[p] * gG, B[p] * gB);
+                if (L[p] >= Lref * 0.55 && (mxc - mnc) / Math.max(1, mxc) < 0.4) paperish++;
+            }
+        return cnt ? paperish / cnt : 0;
+    };
+    const refine = (q) => {
+        const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
+        const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+        const lines = [];
+        for (let k = 0; k < 4; k++) {
+            const a = q[k];
+            const b = q[(k + 1) % 4];
+            const base = sideInfo(a, b, cx, cy, 1, 2);
+            let best = { s: base.valid ? base.raw / base.valid : 0, a, b };
+            for (let d0 = -6; d0 <= 6; d0 += 0.5)
+                for (let d1 = -6; d1 <= 6; d1 += 0.5) {
+                    const a2 = { x: a.x + base.nx * d0, y: a.y + base.ny * d0 };
+                    const b2 = { x: b.x + base.nx * d1, y: b.y + base.ny * d1 };
+                    const si = sideInfo(a2, b2, cx, cy, 1, 2);
+                    if (si.valid < si.m * 0.4) continue;
+                    const s = si.raw / si.valid;
+                    if (s > best.s + 1e-4) best = { s, a: a2, b: b2 };
+                }
+            const dx = best.b.x - best.a.x;
+            const dy = best.b.y - best.a.y;
+            const l = Math.hypot(dx, dy) || 1;
+            lines.push({ x: best.a.x, y: best.a.y, dx: dx / l, dy: dy / l });
+        }
+        const out = [];
+        for (let k = 0; k < 4; k++) {
+            const p = crossLines(lines[(k + 3) % 4], lines[k]);
+            if (!p) return q;
+            out.push({ x: clamp(p.x, 0, w), y: clamp(p.y, 0, h) });
+        }
+        return convex(out) ? out : q;
+    };
+    return { score, refine, paperShare, strongSides: (q) => (score(q), lastSides.filter((v) => v >= 0.8).length) };
+}
+
+/** Is point p inside the convex quad q (any winding)? */
+function insideQuad(q, p) {
+    let sign = 0;
+    for (let k = 0; k < 4; k++) {
+        const a = q[k];
+        const b = q[(k + 1) % 4];
+        const c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        if (c === 0) continue;
+        if (sign === 0) sign = Math.sign(c);
+        else if (Math.sign(c) !== sign) return false;
+    }
+    return true;
 }
 
 function dilate(m, w, h, r) {
@@ -403,6 +865,83 @@ function fitSides(q, P, L, mL, w, h) {
         const p = crossLines(lines[(k + 3) % 4], lines[k]);
         if (!p) return null;
         out.push(p);
+    }
+    return out;
+}
+
+/**
+ * A page with a printed frame (the pink / red border round an admit card, a certificate's pattern): the plain paper inside
+ * the frame is found first and the sides stop at the frame's inner edge. Each side looks outward (up to 10 % of the photo)
+ * for a band of print followed by plain paper again — the paper margin outside the frame. Found on 3 or 4 sides → it is a
+ * frame: those sides move to its outer edge; a side whose band runs on to the photo's edge moves to the photo's edge. A
+ * table or another sheet next to the page shows no band with paper beyond it all round, so plain pages are left alone.
+ * @returns {Pt[] | null}
+ */
+function frameSides(q, P, w, h) {
+    const T = Math.round(Math.min(w, h) * 0.1);
+    const cx = q.reduce((a, p) => a + p.x, 0) / 4;
+    const cy = q.reduce((a, p) => a + p.y, 0) / 4;
+    const res = [];
+    for (let k = 0; k < 4; k++) {
+        const a = q[k];
+        const b = q[(k + 1) % 4];
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const ux = (b.x - a.x) / len;
+        const uy = (b.y - a.y) / len;
+        let nx = uy,
+            ny = -ux;
+        if (((a.x + b.x) / 2 - cx) * nx + ((a.y + b.y) / 2 - cy) * ny < 0) ((nx = -nx), (ny = -ny));
+        const samples = Math.max(20, Math.round(len / 2));
+        // share of plain paper on the line d px outside the side (middle 70 %), NaN when the line is off the photo
+        const prof = [];
+        for (let d = 0; d <= T; d++) {
+            let on = 0,
+                cnt = 0;
+            for (let i = 0; i < samples; i++) {
+                const t = 0.15 + (0.7 * i) / (samples - 1);
+                const x = (a.x + (b.x - a.x) * t + nx * d) | 0;
+                const y = (a.y + (b.y - a.y) * t + ny * d) | 0;
+                if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                cnt++;
+                on += P[y * w + x];
+            }
+            prof.push(cnt > samples * 0.5 ? on / cnt : NaN);
+        }
+        // the band: from just outside the side, little paper (< 35 %) for ≥ 2 px; then paper (≥ 60 %) for ≥ 2 px
+        let d = 1;
+        while (d <= T && prof[d] >= 0.35) d++;
+        const start = d;
+        while (d <= T && prof[d] < 0.35) d++;
+        const band = d - start;
+        let kind = "none";
+        let at = 0;
+        // (the frame may sit a little askew to the side: the paper beyond can fade in over a few px)
+        let e = d;
+        while (e <= Math.min(T, d + 8) && prof[e] < 0.6) e++;
+        if (e <= T && (Number.isNaN(prof[e]) || prof[e] >= 0.6)) d = e;
+        if (band >= 2 && start <= 4) {
+            if (d > T) kind = "none";
+            else if (Number.isNaN(prof[d])) ((kind = "edge"), (at = d));
+            else if (prof[d] >= 0.6 && (Number.isNaN(prof[d + 1]) || prof[d + 1] >= 0.6)) ((kind = "paper"), (at = d));
+        }
+        res.push({ kind, at, nx, ny });
+    }
+    const confirmed = res.filter((r) => r.kind === "paper").length;
+    if (confirmed < 3) return null;
+    const lines = res.map((r, k) => {
+        const a = q[k];
+        const b = q[(k + 1) % 4];
+        const o = r.kind === "none" ? 0 : r.at;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const l = Math.hypot(dx, dy) || 1;
+        return { x: a.x + r.nx * o, y: a.y + r.ny * o, dx: dx / l, dy: dy / l };
+    });
+    const out = [];
+    for (let k = 0; k < 4; k++) {
+        const p = crossLines(lines[(k + 3) % 4], lines[k]);
+        if (!p) return null;
+        out.push({ x: clamp(p.x, 0, w), y: clamp(p.y, 0, h) });
     }
     return out;
 }
@@ -601,7 +1140,7 @@ export function cleanPage(px, w, h, mode = "magic", { strength = 0.5 } = {}) {
         sharpenInto(px, out, w, h, 0.35);
         return out;
     }
-    const bg = paperLight(px, w, h);
+    const { bg, plain } = paperLight(px, w, h);
     const st = clamp(strength, 0, 1);
     // normalised colour (paper = 1)
     const N = new Float32Array(n * 3);
@@ -616,41 +1155,154 @@ export function cleanPage(px, w, h, mode = "magic", { strength = 0.5 } = {}) {
         N[i * 3 + 2] = b;
         lum[i] = 0.299 * r + 0.587 * g + 0.114 * b;
     }
+    // How soft the print is (a small or blurry photo enlarged to the page): 0 = sharp, 1 = edges ≈ 3.6+ px wide. Soft print
+    // is darkened gently and over a wider area — the sharp-photo settings turn its small letters into black blobs.
+    const blur = softness(lum, w, h);
+    // The photo's grain on the paper (dim light, a cheap camera; lifting a shadow makes it stronger): darkening and the
+    // white point stay above it, so grain is not turned into grey speckles.
+    const grain = paperGrain(lum, plain, w, h);
+    // Second, fine pass for what the coarse grid can't follow — the sharp edge of a shadow (a hand, the phone, a fold):
+    // the paper level around every pixel = the light left after closing over the print (the brightest within ≈ 0.8 % of
+    // the page, then the darkest of that — letters, lines and QR squares thinner than that disappear; a shadow's edge
+    // stays exactly where it is), softened a little. On plain paper, where that level is 55–97 % (a shadow left over),
+    // the pixel is lifted by it. Darker areas (a black band, a photo), tinted print and pictures are not touched.
+    // Only where the coarse light itself changes fast (along a shadow's edge, within a cell of it): a pale printed band,
+    // a grey box or a pale seal elsewhere keeps its tone.
+    {
+        // (worked out on a half-size copy; the level is smooth, the lift is applied to every pixel)
+        const hl = shrink(lum, w, h, 2, true);
+        const W2 = hl.w;
+        const H2 = hl.h;
+        const cs = Math.max(4, Math.round(Math.max(W2, H2) / 48));
+        const bl2 = new Float32Array(W2 * H2);
+        for (let y = 0; y < H2; y++)
+            for (let x = 0; x < W2; x++) {
+                const j = (Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2)) * 3;
+                bl2[y * W2 + x] = 0.299 * bg[j] + 0.587 * bg[j + 1] + 0.114 * bg[j + 2];
+            }
+        const hs = cs >> 1;
+        const fast = new Float32Array(W2 * H2);
+        for (let y = 0; y < H2; y++)
+            for (let x = 0; x < W2; x++) {
+                const i = y * W2 + x;
+                const gx = bl2[y * W2 + Math.min(W2 - 1, x + hs)] - bl2[y * W2 + Math.max(0, x - hs)];
+                const gy = bl2[Math.min(H2 - 1, y + hs) * W2 + x] - bl2[Math.max(0, y - hs) * W2 + x];
+                fast[i] = smooth(0.06, 0.14, Math.hypot(gx, gy) / Math.max(1, bl2[i]));
+            }
+        const near = maxFilter(fast, W2, H2, cs);
+        const rr = Math.max(2, Math.round(Math.max(W2, H2) / 125));
+        const level = boxBlur(minFilter(maxFilter(hl.a, W2, H2, rr), W2, H2, rr), W2, H2, Math.max(1, rr >> 2));
+        for (let i = 0; i < n; i++) {
+            if (plain[i] < 0.9) continue;
+            const x = (i % w) / 2;
+            const y = ((i / w) | 0) / 2;
+            const nr = sampleAt(near, W2, H2, x, y);
+            if (nr < 0.01) continue;
+            const p = sampleAt(level, W2, H2, x, y);
+            if (p >= 0.97 || p < 0.55) continue;
+            // fade the lift out towards 55 % (a printed grey band is darker than a shadow left over)
+            const k = smooth(0.55, 0.65, p) * smooth(0.9, 1, plain[i]) * nr;
+            const g = 1 + (1 / p - 1) * k;
+            lum[i] *= g;
+            N[i * 3] *= g;
+            N[i * 3 + 1] *= g;
+            N[i * 3 + 2] *= g;
+        }
+    }
     // White text a phone writes on its photos ("HONOR 400", "Shot on …", a date) is far brighter than the paper (≈ 1.4
     // here; paper between letters reaches 1.1 at most) and comes in solid strokes — it and its thin dark shadow are made
     // paper white.
     {
         const bright = new Float32Array(n);
         let any = false;
-        for (let i = 0; i < n; i++)
-            if (lum[i] > 1.22) {
-                bright[i] = 1;
-                any = true;
-            }
+        // (a soft, enlarged photo blurs thin white letters into the paper: a lower limit). And brighter than the paper
+        // right around it by ≥ 15 %: where the whole paper reads bright (its light measured a little too dark under
+        // uneven light), nothing is the phone's text.
+        const wl = 1.22 - 0.07 * blur;
+        const rr = Math.max(2, Math.round(Math.max(w, h) / 450));
+        const lv = new Float32Array(n);
+        const lc = new Float32Array(n);
+        for (let i = 0; i < n; i++) if (lum[i] > 0.6 && lum[i] < 1.6) ((lv[i] = lum[i]), (lc[i] = 1));
+        const q4l = shrink(lv, w, h, 4);
+        const q4c = shrink(lc, w, h, 4);
+        const R4 = Math.max(1, Math.round((rr * 6) / 4));
+        const lvl = boxBlur(q4l.a, q4l.w, q4l.h, R4);
+        const lcc = boxBlur(q4c.a, q4l.w, q4l.h, R4);
+        for (let i = 0; i < n; i++) {
+            if (lum[i] <= wl) continue;
+            const x = (i % w) / 4;
+            const y = ((i / w) | 0) / 4;
+            const c = sampleAt(lcc, q4l.w, q4l.h, x, y);
+            const around = c > 0.05 ? sampleAt(lvl, q4l.w, q4l.h, x, y) / c : 1;
+            if (lum[i] < around * 1.15) continue;
+            bright[i] = 1;
+            any = true;
+        }
+        if (any) {
+            // the bright halos a phone's own sharpening leaves along dark letters are 1–3 px wide (more when the photo
+            // is enlarged); the phone's text has strokes ≥ 6 px: thin bright bits are dropped first (an opening)
+            const er = 2;
+            const opened = maxFilter(minFilter(bright, w, h, er), w, h, er);
+            bright.set(opened);
+        }
         if (any) {
             const r = Math.max(2, Math.round(Math.max(w, h) / 450));
             const dense = boxBlur(bright, w, h, r);
             const core = new Float32Array(n);
             for (let i = 0; i < n; i++) core[i] = dense[i] > 0.3 ? 1 : 0;
             const near = boxBlur(core, w, h, r * 2);
+            // only bright strokes on normal paper: where the paper itself reads bright all around (its light was
+            // measured a little too dark, e.g. inside a pale seal), nothing is wiped — the tone curve makes it white anyway
+            // (the paper level around, leaving out the bright strokes themselves and the print)
+            const sum = new Float32Array(n);
+            const cnt = new Float32Array(n);
             for (let i = 0; i < n; i++)
-                if (near[i] > 0.01) {
+                if (lum[i] > 0.6 && !core[i] && lum[i] < wl) ((sum[i] = lum[i]), (cnt[i] = 1));
+            // (worked out on a quarter-size copy — it is smooth anyway)
+            const q4 = shrink(sum, w, h, 4);
+            const c4 = shrink(cnt, w, h, 4);
+            const R6 = Math.max(1, Math.round((r * 6) / 4));
+            const sb = boxBlur(boxBlur(q4.a, q4.w, q4.h, R6), q4.w, q4.h, R6);
+            const cb = boxBlur(boxBlur(c4.a, q4.w, q4.h, R6), q4.w, q4.h, R6);
+            // (the phone writes at the bottom of its photo: only the bottom 15 % of the page is looked at)
+            const y0 = Math.floor(h * 0.85) * w;
+            for (let i = y0; i < n; i++) {
+                // (only on plain paper: the white middle of a logo or a photo's highlights are not the phone's text)
+                if (near[i] <= 0.01 || plain[i] < 0.6) continue;
+                const x = i % w;
+                const y = (i / w) | 0;
+                const cc = sampleAt(cb, q4.w, q4.h, x / 4, y / 4);
+                if (cc < 0.05 || sampleAt(sb, q4.w, q4.h, x / 4, y / 4) / cc < 1.08) {
                     lum[i] = 1;
                     N[i * 3] = N[i * 3 + 1] = N[i * 3 + 2] = 1;
                 }
+            }
         }
+    }
+    // How much each pixel is a picture or coloured print rather than text on paper (0 = text, 1 = picture): pictures (a
+    // passport photo, a logo, a coloured band) get a gentle tone — the text curve below would crush a face to black and
+    // turn a red logo or blue ribbon into black ink. Strongly coloured ink (a red number, a blue signature) is partly kept
+    // too, so it stays coloured instead of going black.
+    const protect = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+        const r = N[i * 3];
+        const g = N[i * 3 + 1];
+        const b = N[i * 3 + 2];
+        const c = Math.max(r, g, b) - Math.min(r, g, b);
+        protect[i] = Math.max(1 - plain[i], 0.85 * smooth(0.1, 0.3, c));
     }
     // Thin print that stands out from the paper right around it (washed-out letters, fine lines of a stamp design) is
     // deepened: a pixel darker than its surroundings (≈ 4 px at 200 DPI) by d gets 1.5–3 × d darker. Soft, wide things —
     // show-through from the back, fold lines, shadows — barely differ from their surroundings at that size and stay light.
     if (mode !== "clean") {
-        const r = Math.max(2, Math.round(Math.max(w, h) / 700));
+        const r = Math.max(2, Math.round((Math.max(w, h) / 700) * (1 + 1.5 * blur)));
         const near = boxBlur(boxBlur(lum, w, h, r), w, h, r);
-        const amount = 1.5 + 1.5 * st;
+        const amount = (1.5 + 1.5 * st) * (1 - 0.6 * blur);
+        const dMin = Math.max(0.015, 2.5 * grain);
         for (let i = 0; i < n; i++) {
             const d = near[i] - lum[i];
-            if (d > 0.015) {
-                const k = 1 - (amount * (d - 0.015)) / Math.max(0.05, lum[i]);
+            if (d > dMin && protect[i] < 0.99) {
+                const k = 1 - (amount * (1 - protect[i]) * (d - dMin)) / Math.max(0.05, lum[i]);
                 const f = Math.max(0.05, k);
                 lum[i] *= f;
                 N[i * 3] *= f;
@@ -676,9 +1328,10 @@ export function cleanPage(px, w, h, mode = "magic", { strength = 0.5 } = {}) {
     // 0.85–0.92, washed-out print 0.6–0.8, normal print below 0.5. Everything from `hi` up → white; from `lo` down → black;
     // between, an S-curve, so faint letters come out dark and bold (like CamScanner) instead of grey.
     const soft = mode === "clean";
-    const hi = soft ? 0.95 - 0.03 * st : 0.9 - 0.04 * st;
-    const lo = soft ? black : Math.max(black, 0.3 + 0.25 * st);
-    const k = soft ? 0 : 5 + 5 * st;
+    // (grainy paper: the white point comes down so the grain's darker half still turns white)
+    const hi = Math.min(soft ? 0.95 - 0.03 * st : 0.9 - 0.04 * st, 1 - 2.5 * grain);
+    const lo = soft ? black : Math.max(black, (0.3 + 0.25 * st) * (1 - 0.5 * blur));
+    const k = soft ? 0 : (5 + 5 * st) * (1 - 0.4 * blur);
     const sig = (v) => 1 / (1 + Math.exp(-k * (v - 0.55)));
     const s0 = sig(0);
     const s1 = sig(1);
@@ -687,12 +1340,20 @@ export function cleanPage(px, w, h, mode = "magic", { strength = 0.5 } = {}) {
         return k ? (sig(t) - s0) / (s1 - s0) : Math.pow(t, 1.2);
     };
     const sat = mode === "magic" ? 1.25 + 0.35 * st : soft ? 1.1 : 0;
+    // pictures: plain levels from the page's black to just under the paper, a touch of contrast, colour as photographed
+    const pb = Math.min(black, 0.08);
+    const gentle = (v) => {
+        const t = clamp((v - pb) / (0.96 - pb), 0, 1);
+        return t - 0.035 * Math.sin(2 * Math.PI * t);
+    };
+    const picSat = mode === "magic" ? 1.1 : soft ? 1.05 : 0;
 
     const tmp = new Uint8ClampedArray(px.length);
     for (let i = 0; i < n; i++) {
         const j = i * 4;
         const L = lum[i];
-        const T = tone(L);
+        const pr = mode === "bw" ? 0 : protect[i];
+        const T = pr > 0.001 ? tone(L) * (1 - pr) + gentle(L) * pr : tone(L);
         if (mode === "bw") {
             // soft threshold = smooth letter edges, no grey haze
             const t0 = 0.5 + 0.12 * (1 - st);
@@ -703,37 +1364,164 @@ export function cleanPage(px, w, h, mode = "magic", { strength = 0.5 } = {}) {
         } else {
             // colour: tone the brightness, keep (and lift) the colour around it
             const k = L > 1e-4 ? T / L : 0;
+            const pic = 1 - plain[i];
+            const sa = sat * (1 - pic) + picSat * pic;
             for (let c = 0; c < 3; c++) {
                 const v = N[i * 3 + c] * k;
-                tmp[j + c] = clamp(T + (v - T) * sat, 0, 1) * 255;
+                tmp[j + c] = clamp(T + (v - T) * sa, 0, 1) * 255;
             }
         }
         tmp[j + 3] = 255;
     }
     if (mode === "bw") return tmp;
-    sharpenInto(tmp, out, w, h, 0.45 + 0.35 * st);
+    sharpenInto(tmp, out, w, h, 0.45 + 0.35 * st, 1 + Math.round(2 * blur));
     return out;
+}
+
+/**
+ * How soft the print's edges are: 0 (sharp, edges ≤ 1.6 px wide) … 1 (≥ 3.6 px — a small or blurry photo enlarged to the
+ * page; a sharp photo measures ≈ 1–1.3, a WhatsApp photo of a page enlarged to 200 DPI ≈ 3–4.5). At strong edges (letters, lines: a step ≥ 0.25 over 8 px) the width = the step ÷ the steepest 1-px slope inside
+ * it (a crisp edge ≈ 1–2 px, a blurry one wider); median of the strongest 3000 (every other row).
+ */
+function softness(lum, w, h) {
+    const steps = [];
+    const widths = [];
+    for (let y = 1; y < h - 1; y += 2)
+        for (let x = 4; x < w - 4; x++) {
+            const i = y * w + x;
+            const step = Math.abs(lum[i + 4] - lum[i - 4]);
+            if (step < 0.25) continue;
+            // one sample per edge: where the step over ±4 is largest
+            if (Math.abs(lum[i + 5] - lum[i - 3]) > step || Math.abs(lum[i + 3] - lum[i - 5]) >= step) continue;
+            let slope = 0;
+            for (let k = -4; k < 4; k++) slope = Math.max(slope, Math.abs(lum[i + k + 1] - lum[i + k]));
+            steps.push(step);
+            widths.push(step / Math.max(1e-3, slope));
+        }
+    if (widths.length < 200) return 0;
+    const idx = steps.map((_, k) => k).sort((a, b) => steps[b] - steps[a]).slice(0, 3000);
+    const ws = idx.map((k) => widths[k]).sort((a, b) => a - b);
+    return smooth(1.6, 3.6, ws[ws.length >> 1]);
+}
+
+/** A smaller copy of a float image (each f × f block → its mean, or its brightest value with `max`). */
+function shrink(a, w, h, f, max = false) {
+    const w2 = Math.max(1, Math.ceil(w / f));
+    const h2 = Math.max(1, Math.ceil(h / f));
+    const out = new Float32Array(w2 * h2);
+    for (let y = 0; y < h2; y++)
+        for (let x = 0; x < w2; x++) {
+            let v = max ? -Infinity : 0,
+                k = 0;
+            for (let yy = y * f; yy < Math.min(h, y * f + f); yy++)
+                for (let xx = x * f; xx < Math.min(w, x * f + f); xx++) {
+                    const p = a[yy * w + xx];
+                    if (max) v = Math.max(v, p);
+                    else v += p;
+                    k++;
+                }
+            out[y * w2 + x] = max ? v : v / Math.max(1, k);
+        }
+    return { a: out, w: w2, h: h2 };
+}
+
+/** Bilinear value of a float image at (x, y) (pixel centres at integer + 0.5 of the full image ÷ factor). */
+function sampleAt(a, w, h, x, y) {
+    const fx = clamp(x - 0.5, 0, w - 1);
+    const fy = clamp(y - 0.5, 0, h - 1);
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const x1 = Math.min(w - 1, x0 + 1);
+    const y1 = Math.min(h - 1, y0 + 1);
+    const ax = fx - x0;
+    const ay = fy - y0;
+    return (a[y0 * w + x0] * (1 - ax) + a[y0 * w + x1] * ax) * (1 - ay) + (a[y1 * w + x0] * (1 - ax) + a[y1 * w + x1] * ax) * ay;
+}
+
+/** Sliding maximum (radius r, both directions) of a float image. */
+function maxFilter(a, w, h, r) {
+    return slideExt(a, w, h, r, 1);
+}
+/** Sliding minimum (radius r, both directions) of a float image. */
+function minFilter(a, w, h, r) {
+    return slideExt(a, w, h, r, -1);
+}
+/** Separable sliding max (sign 1) / min (sign −1) with a monotonic queue: O(n) whatever the radius. */
+function slideExt(a, w, h, r, sign) {
+    const tmp = new Float32Array(w * h);
+    const out = new Float32Array(w * h);
+    const q = new Int32Array(Math.max(w, h));
+    const pass = (src, dst, len, count, stride, step) => {
+        for (let line = 0; line < count; line++) {
+            const base = line * stride;
+            let head = 0,
+                tail = 0;
+            for (let i = 0; i < len + r; i++) {
+                if (i < len) {
+                    const v = sign * src[base + i * step];
+                    while (tail > head && sign * src[base + q[tail - 1] * step] <= v) tail--;
+                    q[tail++] = i;
+                }
+                const c = i - r;
+                if (c < 0) continue;
+                while (q[head] < c - r) head++;
+                dst[base + c * step] = src[base + q[head] * step];
+            }
+        }
+    };
+    pass(a, tmp, w, h, w, 1);
+    pass(tmp, out, h, w, 1, w);
+    return out;
+}
+
+/** The grain of plain paper on a 0–1 scale (≈ standard deviation): median difference of light plain-paper pixels from
+ * their 3 × 3 average, × 1.5 (≈ 40 000 pixels). */
+function paperGrain(lum, plain, w, h) {
+    const d = [];
+    // (≈ 40 000 samples are plenty; an odd step so they don't line up in columns)
+    const step = Math.max(3, Math.floor((w * h) / 40000) | 1);
+    for (let i = w + 1; i < w * h - w - 1; i += step) {
+        if (plain[i] < 0.9 || lum[i] < 0.85 || lum[i] > 1.15) continue;
+        const m =
+            (lum[i - w - 1] + lum[i - w] + lum[i - w + 1] + lum[i - 1] + lum[i] + lum[i + 1] + lum[i + w - 1] + lum[i + w] + lum[i + w + 1]) /
+            9;
+        d.push(Math.abs(lum[i] - m));
+    }
+    if (d.length < 300) return 0;
+    d.sort((a, b) => a - b);
+    return Math.min(0.06, d[d.length >> 1] * 1.5);
 }
 
 /** Box blur (radius r, both directions) of a float image. */
 function boxBlur(a, w, h, r) {
     const tmp = new Float32Array(w * h);
     const out = new Float32Array(w * h);
+    // 1 ÷ the number of pixels in the window at each position (fewer at the borders)
+    const ix = new Float32Array(w);
+    for (let x = 0; x < w; x++) ix[x] = 1 / (Math.min(w - 1, x + r) - Math.max(0, x - r) + 1);
+    const iy = new Float32Array(h);
+    for (let y = 0; y < h; y++) iy[y] = 1 / (Math.min(h - 1, y + r) - Math.max(0, y - r) + 1);
     for (let y = 0; y < h; y++) {
-        let acc = 0;
         const row = y * w;
-        for (let x = -r; x < w; x++) {
+        let acc = 0;
+        for (let x = 0; x < Math.min(r, w); x++) acc += a[row + x];
+        for (let x = 0; x < w; x++) {
             if (x + r < w) acc += a[row + x + r];
             if (x - r - 1 >= 0) acc -= a[row + x - r - 1];
-            if (x >= 0) tmp[row + x] = acc / (Math.min(w - 1, x + r) - Math.max(0, x - r) + 1);
+            tmp[row + x] = acc * ix[x];
         }
     }
-    for (let x = 0; x < w; x++) {
-        let acc = 0;
-        for (let y = -r; y < h; y++) {
-            if (y + r < h) acc += tmp[(y + r) * w + x];
-            if (y - r - 1 >= 0) acc -= tmp[(y - r - 1) * w + x];
-            if (y >= 0) out[y * w + x] = acc / (Math.min(h - 1, y + r) - Math.max(0, y - r) + 1);
+    const col = new Float32Array(w);
+    for (let y = 0; y < Math.min(r, h); y++) for (let x = 0; x < w; x++) col[x] += tmp[y * w + x];
+    for (let y = 0; y < h; y++) {
+        const add = y + r < h ? (y + r) * w : -1;
+        const del = y - r - 1 >= 0 ? (y - r - 1) * w : -1;
+        const row = y * w;
+        const k = iy[y];
+        for (let x = 0; x < w; x++) {
+            if (add >= 0) col[x] += tmp[add + x];
+            if (del >= 0) col[x] -= tmp[del + x];
+            out[row + x] = col[x] * k;
         }
     }
     return out;
@@ -802,6 +1590,7 @@ function paperLight(px, w, h) {
     // cells much darker than the paper around them are not paper (a photo, a dark logo, a printed band): left out and
     // filled from their neighbours, so the picture keeps its own darkness
     const ok = new Uint8Array(gn);
+    const rel = new Float32Array(gn);
     const R = 4;
     const nb = [];
     for (let gy = 0; gy < gh; gy++)
@@ -813,7 +1602,71 @@ function paperLight(px, w, h) {
             const upper = nb[Math.floor(nb.length * 0.75)];
             // (a shadow on the paper is rarely below 74 % — it stays paper and is taken out; a printed band or picture is)
             ok[gy * gw + gx] = cl[gy * gw + gx] > upper * 0.74 ? 1 : 0;
+            rel[gy * gw + gx] = cl[gy * gw + gx] / Math.max(1, upper);
         }
+    // Cells of another colour than the paper around them are print too (a pink / blue header band, a pale coloured seal, a
+    // coloured frame): a shadow makes paper darker but keeps its colour, a printed band is about as light as the paper but
+    // tinted. The paper's colour is taken from a wide area (≈ 1/3 of the page), so light that changes colour slowly across
+    // the page (a window, a bluish shade, a warm bulb) is still taken out. Such a cell keeps its own brightness in the
+    // divisor (shadows on it still go) but is divided by the colour of the paper around it instead of its own, so its
+    // colour stays. Soft (tint 0.03 → 0.06, more room for darker cells, as shadows shift the tint a little): a cell that
+    // is only light is never cut out of the estimate, so a wrong guess leaves at most a faint tint, never a streak.
+    const keep = new Float32Array(gn);
+    {
+        const tint = new Float32Array(gn * 3);
+        for (let i = 0; i < gn; i++) {
+            const l = cl[i] + 1;
+            tint[i * 3] = cell[i * 3] / l;
+            tint[i * 3 + 1] = cell[i * 3 + 1] / l;
+            tint[i * 3 + 2] = cell[i * 3 + 2] / l;
+        }
+        const area = new Float32Array(gn * 3);
+        const RT = 8;
+        const tr = [];
+        const tg = [];
+        const tb = [];
+        const ls = [];
+        const med = (a) => (a.sort((p, q) => p - q), a[a.length >> 1]);
+        for (let gy = 0; gy < gh; gy++)
+            for (let gx = 0; gx < gw; gx++) {
+                const i = gy * gw + gx;
+                if (!ok[i]) continue;
+                ls.length = 0;
+                for (let y = Math.max(0, gy - RT); y <= Math.min(gh - 1, gy + RT); y++)
+                    for (let x = Math.max(0, gx - RT); x <= Math.min(gw - 1, gx + RT); x++) ls.push(cl[y * gw + x]);
+                ls.sort((a, b) => a - b);
+                const upper = ls[Math.floor(ls.length * 0.75)];
+                tr.length = tg.length = tb.length = 0;
+                for (let y = Math.max(0, gy - RT); y <= Math.min(gh - 1, gy + RT); y++)
+                    for (let x = Math.max(0, gx - RT); x <= Math.min(gw - 1, gx + RT); x++) {
+                        const q = y * gw + x;
+                        // the paper of the area: its light half
+                        if (cl[q] < upper * 0.9) continue;
+                        tr.push(tint[q * 3]);
+                        tg.push(tint[q * 3 + 1]);
+                        tb.push(tint[q * 3 + 2]);
+                    }
+                if (tr.length < 8) continue;
+                area[i * 3] = med(tr);
+                area[i * 3 + 1] = med(tg);
+                area[i * 3 + 2] = med(tb);
+                const d = Math.hypot(tint[i * 3] - area[i * 3], tint[i * 3 + 1] - area[i * 3 + 1], tint[i * 3 + 2] - area[i * 3 + 2]);
+                const dark = clamp(1 - cl[i] / upper, 0, 0.5);
+                keep[i] = smooth(0.03, 0.06, d / (1 + 4 * dark));
+            }
+        for (let i = 0; i < gn; i++) {
+            const k = keep[i];
+            if (!k) continue;
+            const l = cl[i] + 1;
+            for (let c = 0; c < 3; c++) cell[i * 3 + c] = l * ((1 - k) * tint[i * 3 + c] + k * area[i * 3 + c]);
+        }
+    }
+    // how much of each cell is plain paper (1) or a picture (0) — cleanPage tones pictures gently. A light coloured band
+    // is paper of another colour with text on it: mostly text treatment (dark, sharp letters), its colour kept.
+    const plain = new Float32Array(gn);
+    // (a cell left out for being darker is a picture only when much darker: the edge of a shadow is ≈ 60–74 % of the
+    // paper beside it and is still cleaned as paper; a photo or a dark logo is mostly below 50 %)
+    for (let i = 0; i < gn; i++) plain[i] = ok[i] ? 1 - 0.3 * keep[i] : smooth(0.45, 0.62, rel[i]);
     // fill the left-out cells from known neighbours, ring by ring
     let left = 0;
     for (let i = 0; i < gn; i++) if (!ok[i]) left++;
@@ -871,8 +1724,28 @@ function paperLight(px, w, h) {
             }
         cell.set(c2);
     }
+    // the picture areas grown by a cell (a cell half photo, half paper counts as paper above) and softened
+    {
+        const p2 = new Float32Array(plain);
+        for (let gy = 0; gy < gh; gy++)
+            for (let gx = 0; gx < gw; gx++) {
+                let m = 1;
+                for (let y = Math.max(0, gy - 1); y <= Math.min(gh - 1, gy + 1); y++)
+                    for (let x = Math.max(0, gx - 1); x <= Math.min(gw - 1, gx + 1); x++) m = Math.min(m, plain[y * gw + x]);
+                p2[gy * gw + gx] = m;
+            }
+        for (let gy = 0; gy < gh; gy++)
+            for (let gx = 0; gx < gw; gx++) {
+                let a = 0,
+                    k = 0;
+                for (let y = Math.max(0, gy - 1); y <= Math.min(gh - 1, gy + 1); y++)
+                    for (let x = Math.max(0, gx - 1); x <= Math.min(gw - 1, gx + 1); x++) ((a += p2[y * gw + x]), k++);
+                plain[gy * gw + gx] = a / k;
+            }
+    }
     // up to every pixel (bilinear between cell centres)
     const out = new Float32Array(w * h * 3);
+    const plainPx = new Float32Array(w * h);
     for (let y = 0; y < h; y++) {
         const fy = clamp((y + 0.5) / cs - 0.5, 0, gh - 1);
         const y0 = Math.floor(fy);
@@ -889,13 +1762,28 @@ function paperLight(px, w, h) {
                 const b = cell[(y1 * gw + x0) * 3 + c] * (1 - ax) + cell[(y1 * gw + x1) * 3 + c] * ax;
                 out[o + c] = Math.max(1, t * (1 - ay) + b * ay);
             }
+            const t = plain[y0 * gw + x0] * (1 - ax) + plain[y0 * gw + x1] * ax;
+            const b = plain[y1 * gw + x0] * (1 - ax) + plain[y1 * gw + x1] * ax;
+            plainPx[y * w + x] = t * (1 - ay) + b * ay;
         }
     }
-    return out;
+    return { bg: out, plain: plainPx };
 }
 
-/** Unsharp mask (3 × 3 blur), amount 0–1. */
-function sharpenInto(src, out, w, h, amount) {
+/** Unsharp mask, amount 0–1: radius 1 = a 3 × 3 blur; a wider radius (soft, enlarged print) uses box blurs. */
+function sharpenInto(src, out, w, h, amount, radius = 1) {
+    if (radius > 1) {
+        const n = w * h;
+        const ch = new Float32Array(n);
+        for (let c = 0; c < 3; c++) {
+            for (let i = 0; i < n; i++) ch[i] = src[i * 4 + c];
+            const b = boxBlur(ch, w, h, radius);
+            for (let i = 0; i < n; i++) out[i * 4 + c] = ch[i] + (ch[i] - b[i]) * amount * 1.6;
+        }
+        for (let i = 0; i < n; i++) out[i * 4 + 3] = 255;
+        return;
+    }
+
     for (let y = 0; y < h; y++) {
         const ym = Math.max(0, y - 1) * w;
         const yc = y * w;
